@@ -47,7 +47,7 @@ function openEditor(kind, row) {
     ["price","Precio de presentación",row?.price ?? "","number"]
   ] : packaging ? [
     ["name","Nombre",row?.name || "","text"],["description","Descripción",row?.description || "","text"],
-    ["price","Precio por unidad",row?.price ?? 0,"number"]
+    ["presentation_qty","Unidades por presentación",row?.presentation_qty ?? 1,"number"],["price","Precio de la presentación",row?.price ?? 0,"number"]
   ] : [
     ["name","Nombre",row?.name || "","text"],["description","Descripción",row?.description || "","text"],
     ["minutes","Tiempo de elaboración (min)",row?.minutes ?? 0,"number"],["yield_qty","Cantidad de rendimiento",row?.yield_qty ?? 1,"number"],
@@ -81,9 +81,9 @@ async function save(event) {
   const recipe = kind === "recipe";
   const original = form.dataset.original ? JSON.parse(form.dataset.original) : null;
   const values = Object.fromEntries(new FormData(form).entries());
-  const numeric = ingredient ? ["qty","price"] : packaging ? ["price"] : ["minutes","yield_qty","sale_qty","portions_per_presentation","sale_price"];
+  const numeric = ingredient ? ["qty","price"] : packaging ? ["presentation_qty","price"] : ["minutes","yield_qty","sale_qty","portions_per_presentation","sale_price"];
   for (const key of numeric) values[key] = number(values[key]);
-  if (!values.name.trim() || numeric.some(k => !Number.isFinite(values[k]) || values[k] < 0) || (ingredient && values.qty <= 0)) {
+  if (!values.name.trim() || numeric.some(k => !Number.isFinite(values[k]) || values[k] < 0) || (ingredient && values.qty <= 0) || (packaging && (!Number.isInteger(values.presentation_qty) || values.presentation_qty < 1))) {
     $("editor-error").textContent = "Completá el nombre y verificá que los valores numéricos sean válidos. La cantidad del envase debe ser mayor que cero.";
     return;
   }
@@ -115,7 +115,7 @@ async function save(event) {
     const changed = !original || basePrice(Number(original.price),Number(original.qty),original.unit) !== basePrice(values.price,values.qty,values.unit);
     if (changed) history = {table:"ingredient_prices",syncId:uuid(),payload:{ingredient_sync_id:syncId,price:basePrice(values.price,values.qty,values.unit),date:now}};
   } else if (packaging) {
-    payload = {name:values.name.trim(),description:values.description.trim(),price:values.price,unit:"unidad",updated:now};
+    payload = {name:values.name.trim(),description:values.description.trim(),presentation_qty:values.presentation_qty,price:values.price,unit:"unidad",updated:now};
   } else {
     payload = {name:values.name.trim(),description:values.description.trim(),minutes:values.minutes,yield_qty:values.yield_qty,yield_unit:values.yield_unit.trim(),sale_qty:values.sale_qty,sale_unit:values.sale_unit.trim(),portions_per_presentation:values.portions_per_presentation,sale_price:values.sale_price,updated:now,sale_updated:original?.sale_updated || now};
     if (!original || Number(original.sale_price) !== values.sale_price) {
