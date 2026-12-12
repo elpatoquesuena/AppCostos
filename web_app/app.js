@@ -349,7 +349,7 @@ function ingredientUnitInfo(raw) {
 }
 function recipeCost(recipe) {
   const tables=currentTables(), items=recipeIngredientRows(recipe);
-  let total=0;
+  let ingredientCost=0;
   for(const item of items) {
     const ingredient=findIngredient(item);
     if(!ingredient) return {error:"Hay un insumo asociado que no está disponible."};
@@ -357,12 +357,12 @@ function recipeCost(recipe) {
     if(used.dimension!==pack.dimension) return {error:"Las unidades de "+ingredient.name+" son incompatibles."};
     const packQty=Number(ingredient.qty), usedQty=Number(item.qty), price=Number(ingredient.price);
     if(!(packQty>0)||!(usedQty>=0)||!(price>=0)) return {error:"Revisá la presentación, cantidad o precio de "+ingredient.name+"."};
-    total += (price/(packQty*pack.factor))*(usedQty*used.factor);
+    ingredientCost += (price/(packQty*pack.factor))*(usedQty*used.factor);
   }
   const settings=tables.settings||[];
   const rateRow=settings.find(x=>x.key==="hourly_rate");
-  total += (Number(recipe.minutes)||0)/60*(rateRow?Number(rateRow.value):0);
-  return {cost:total,items};
+  const laborCost=(Number(recipe.minutes)||0)/60*(rateRow?Number(rateRow.value):0);
+  return {cost:ingredientCost+laborCost,ingredientCost,laborCost,items};
 }
 function renderIngredients() {
   const rows = currentTables().ingredients || [];
@@ -416,13 +416,17 @@ function renderBudget() {
   const margin=marginRow?Number(marginRow.value):60;
   const yi=ingredientUnitInfo(recipe.yield_unit), si=ingredientUnitInfo(recipe.sale_unit);
   if(yi.dimension!==si.dimension||!(Number(recipe.yield_qty)>0)||!(Number(recipe.sale_qty)>0)){result.className="budget-result warning";result.textContent="El rendimiento y la presentación de venta usan unidades incompatibles o cantidades inválidas.";return;}
-  const presentationCost=calc.cost*(Number(recipe.sale_qty)*si.factor)/(Number(recipe.yield_qty)*yi.factor);
+  const presentationFactor=(Number(recipe.sale_qty)*si.factor)/(Number(recipe.yield_qty)*yi.factor);
+  const presentationIngredientCost=calc.ingredientCost*presentationFactor;
+  const presentationCost=presentationIngredientCost+calc.laborCost;
   const portions=Number($("budget-portions").value);
   let html='<div class="budget-summary"><div><span>Costo de la receta completa</span><strong>'+formatMoney(calc.cost)+'</strong></div><div><span>Costo por presentación ('+formatNumber(recipe.portions_per_presentation||1)+' porciones)</span><strong>'+formatMoney(presentationCost)+'</strong></div><div><span>Precio de venta actual</span><strong>'+formatMoney(recipe.sale_price)+'</strong></div><div><span>Margen ideal configurado</span><strong>'+formatNumber(margin)+'%</strong></div></div>';
   if($("budget-portions").value.trim()!==""){
     if(!(portions>0)) html+='<p class="warning-text">Ingresá una cantidad de porciones mayor que cero.</p>';
     else {
-      const current=Number(recipe.portions_per_presentation)||1, cost=presentationCost*portions/current;
+      const current=Number(recipe.portions_per_presentation)||1;
+      const scaledIngredientCost=presentationIngredientCost*portions/current;
+      const cost=scaledIngredientCost+calc.laborCost;
       const valid=margin>=0&&margin<100, suggested=valid?cost/(1-margin/100):NaN;
       html+='<div class="budget-total"><span>Presupuesto para '+formatNumber(portions)+' porciones</span><strong>'+formatMoney(cost)+'</strong><div class="suggested-price"><span>Precio de venta sugerido</span><strong>'+(valid?formatMoney(suggested):"No disponible")+'</strong></div>'+(valid?"":'<p class="warning-text">El margen ideal debe ser igual o mayor que 0% y menor que 100%. Revisalo en Parámetros.</p>')+'</div>';
     }
