@@ -223,7 +223,9 @@ async function importBackupFile(file) {
     const confirmed=window.confirm("Esta operación reemplazará los datos sincronizados de tu cuenta por el contenido del archivo. Los registros actuales se marcarán como eliminados y se publicarán los del respaldo. Antes de continuar, asegurate de que ningún teléfono tenga cambios pendientes de sincronizar. ¿Querés importar este respaldo?");
     if(!confirmed) return;
     const uid=auth.currentUser.uid, old=currentRecords.slice(), oldById=new Map(old.map(x=>[x.id,x.data||{}])), writes=[];
+    const importedIds=new Set(imported.map(item=>item.table+"__"+item.syncId));
     for(const item of old) {
+      if(importedIds.has(item.id)) continue;
       const d=item.data||{}, parts=item.id.split("__");
       writes.push({ref:doc(db,"users",uid,"records",item.id),data:{table:d.table||parts[0],syncId:String(d.syncId||parts.slice(1).join("__")),version:Number(d.version||0)+1,deleted:true,payload:d.payload||{},updatedAt:new Date()}});
     }
