@@ -185,7 +185,7 @@ function exportBackupFile() {
     const workbook = XLSX.utils.book_new();
     for (const table of TABLES) {
       const rows = tables[table].map(row => Object.fromEntries(TABLE_FIELDS[table].map(field => [field,row[field] ?? ""])));
-      const sheet = XLSX.utils.json_to_sheet(rows,{header:TABLE_FIELDS[table]});
+      const sheet = XLSX.utils.aoa_to_sheet([TABLE_FIELDS[table],...rows.map(row => TABLE_FIELDS[table].map(field => row[field] ?? ""))]);
       XLSX.utils.book_append_sheet(workbook,sheet,table);
     }
     XLSX.writeFile(workbook,"AppCostos-backup-" + new Date().toISOString().slice(0,10) + ".xlsx",{compression:true});
@@ -239,7 +239,7 @@ async function importBackupFile(file) {
   if(!auth.currentUser||!file) return;
   const button=$("import-backup-button"); button.disabled=true; button.textContent="Importando…";
   try {
-    if (!/\\.xlsx$/i.test(file.name)) throw new Error("Seleccioná un archivo Excel .xlsx de respaldo de AppCostos.");
+    if (!/\.xlsx$/i.test(file.name)) throw new Error("Seleccioná un archivo Excel .xlsx de respaldo de AppCostos.");
     const XLSX = requireXlsx();
     const workbook = XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
     const tables=validateBackupWorkbook(workbook);
