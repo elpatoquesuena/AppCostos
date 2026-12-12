@@ -101,3 +101,6 @@ table{min-width:700px}th,td{padding:12px 14px}
 .budget-total .suggested-price span{font-size:13px;font-weight:700;color:#dce8f7}
 .budget-total .suggested-price strong{display:block;margin-top:7px;font-size:clamp(30px,4vw,40px);line-height:1.15;letter-spacing:-1px;color:#fff}
 @media(max-width:600px){.budget-total .suggested-price strong{font-size:32px}.budget-grand-total strong{font-size:19px}}
+
+/* El encabezado identifica el producto y separa visualmente el desglose. */
+.budget-breakdown-title{display:block;margin:0 0 14px;padding:0 0 12px;border-bottom:2px solid #d9e2ef;color:#24354b;font-size:17px;font-weight:800;line-height:1.35}
