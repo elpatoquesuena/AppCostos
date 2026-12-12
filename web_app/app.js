@@ -165,12 +165,6 @@ async function updateManualSnapshot() {
 }
 
 
-const CSV_COLUMNS = [
-  "table","id","name","description","qty","unit","price","updated",
-  "minutes","yield_qty","yield_unit","sale_qty","sale_unit",
-  "portions_per_presentation","sale_price","sale_updated",
-  "ingredient_id","recipe_id","date","key","value"
-];
 const TABLE_FIELDS = {
   ingredients:["id","name","description","qty","unit","price","updated"],
   ingredient_prices:["id","ingredient_id","price","date"],
@@ -179,76 +173,44 @@ const TABLE_FIELDS = {
   recipe_prices:["id","recipe_id","price","date"],
   settings:["key","value"]
 };
-function csvCell(value) {
-  const text = String(value ?? "");
-  return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g,'""') + '"' : text;
-}
-function parseCsv(text) {
-  const rows = [];
-  let row = [], field = "", quoted = false;
-  for (let i=0; i<text.length; i++) {
-    const ch = text[i];
-    if (quoted) {
-      if (ch === '"' && text[i+1] === '"') { field += '"'; i++; }
-      else if (ch === '"') quoted = false;
-      else field += ch;
-    } else if (ch === '"' && field === "") quoted = true;
-    else if (ch === ",") { row.push(field); field = ""; }
-    else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && text[i+1] === "\n") i++;
-      row.push(field); field = "";
-      if (row.some(value => value !== "")) rows.push(row);
-      row = [];
-    } else field += ch;
-  }
-  if (quoted) throw new Error("El CSV contiene un campo entre comillas que no está cerrado.");
-  row.push(field);
-  if (row.some(value => value !== "")) rows.push(row);
-  if (!rows.length) throw new Error("El archivo CSV está vacío.");
-  const headers = rows.shift().map((value,index) => index === 0 ? value.replace(/^\uFEFF/,"").trim() : value.trim());
-  if (headers.length !== CSV_COLUMNS.length || CSV_COLUMNS.some((column,index) => headers[index] !== column)) {
-    throw new Error("Las columnas no corresponden a un respaldo CSV de AppCostos. No se modificó ningún dato.");
-  }
-  return rows.map((values,index) => {
-    if (values.length !== headers.length) throw new Error("La fila " + (index+2) + " tiene una cantidad de columnas incorrecta.");
-    return Object.fromEntries(headers.map((header,column) => [header,values[column]]));
-  });
+function requireXlsx() {
+  if (!window.XLSX) throw new Error("No se pudo cargar el módulo de archivos Excel. Revisá la conexión e intentá nuevamente.");
+  return window.XLSX;
 }
 function exportBackupFile() {
   try {
     if (!currentRecords.length) throw new Error("No hay registros individuales para exportar.");
+    const XLSX = requireXlsx();
     const tables = buildSnapshotTables();
-    const lines = [CSV_COLUMNS.join(",")];
+    const workbook = XLSX.utils.book_new();
     for (const table of TABLES) {
-      for (const row of tables[table]) {
-        const values = Object.fromEntries(CSV_COLUMNS.map(column => [column,""]));
-        values.table = table;
-        for (const field of TABLE_FIELDS[table]) values[field] = row[field] ?? "";
-        lines.push(CSV_COLUMNS.map(column => csvCell(values[column])).join(","));
-      }
+      const rows = tables[table].map(row => Object.fromEntries(TABLE_FIELDS[table].map(field => [field,row[field] ?? ""])));
+      const sheet = XLSX.utils.json_to_sheet(rows,{header:TABLE_FIELDS[table]});
+      XLSX.utils.book_append_sheet(workbook,sheet,table);
     }
-    const blob = new Blob(["\uFEFF" + lines.join("\r\n") + "\r\n"],{type:"text/csv;charset=utf-8"});
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "AppCostos-backup-" + new Date().toISOString().slice(0,10) + ".csv";
-    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
-    setStatus("Respaldo CSV descargado correctamente. Guardalo en un lugar seguro.","success");
+    XLSX.writeFile(workbook,"AppCostos-backup-" + new Date().toISOString().slice(0,10) + ".xlsx",{compression:true});
+    setStatus("Respaldo Excel descargado correctamente. Incluye una hoja por cada tabla.","success");
   } catch(error) { console.error(error); setStatus(error?.message || "No se pudo generar el respaldo.","warning"); }
 }
-function validateBackupCsv(text) {
-  const rows = parseCsv(text);
-  const tables = Object.fromEntries(TABLES.map(table => [table,[]]));
-  for (const row of rows) {
-    const table = row.table;
-    if (!TABLES.includes(table)) throw new Error("El CSV contiene una tabla desconocida: " + table + ".");
-    const clean = {};
-    for (const field of TABLE_FIELDS[table]) clean[field] = row[field];
-    tables[table].push(clean);
+function validateBackupWorkbook(workbook) {
+  const XLSX = requireXlsx();
+  const tables = {};
+  for (const table of TABLES) {
+    if (!workbook.SheetNames.includes(table)) throw new Error("El archivo está incompleto: falta la hoja " + table + ".");
+    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[table],{defval:"",raw:true});
+    tables[table] = rows.map(row => {
+      const clean = {};
+      for (const field of TABLE_FIELDS[table]) clean[field] = row[field] ?? "";
+      return clean;
+    });
   }
   const unique=(table,field)=>{
     const seen=new Set();
-    for(const row of tables[table]) { const value=String(row[field]??""); if(!value||seen.has(value)) throw new Error("Hay identificadores vacíos o repetidos en " + LABELS[table] + "."); seen.add(value); }
+    for(const row of tables[table]) {
+      const value=String(row[field]??"");
+      if(!value||seen.has(value)) throw new Error("Hay identificadores vacíos o repetidos en " + LABELS[table] + ".");
+      seen.add(value);
+    }
     return seen;
   };
   const ingredients=unique("ingredients","id"), recipes=unique("recipes","id");
@@ -277,8 +239,10 @@ async function importBackupFile(file) {
   if(!auth.currentUser||!file) return;
   const button=$("import-backup-button"); button.disabled=true; button.textContent="Importando…";
   try {
-    if (!file.name.toLowerCase().endsWith('.csv')) throw new Error('Seleccioná un archivo CSV de respaldo de AppCostos.');
-    const tables=validateBackupCsv(await file.text());
+    if (!/\\.xlsx$/i.test(file.name)) throw new Error("Seleccioná un archivo Excel .xlsx de respaldo de AppCostos.");
+    const XLSX = requireXlsx();
+    const workbook = XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
+    const tables=validateBackupWorkbook(workbook);
     const imported=recordsFromBackup(tables);
     const confirmed=window.confirm("Esta operación reemplazará los datos sincronizados de tu cuenta por el contenido del archivo. Los registros actuales se marcarán como eliminados y se publicarán los del respaldo. Antes de continuar, asegurate de que ningún teléfono tenga cambios pendientes de sincronizar. ¿Querés importar este respaldo?");
     if(!confirmed) return;
