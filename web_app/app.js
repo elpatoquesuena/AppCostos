@@ -646,6 +646,8 @@ document.addEventListener("click",event=>{
   if(del) deleteRecord(del.dataset.delete,del.dataset.syncId).then(loadData).catch(error=>{console.error(error);setStatus(error?.message||"No se pudo eliminar el registro.","warning");});
   const budget=event.target.closest("[data-budget-select]");
   if(budget){selectedBudgetRecipeId=budget.dataset.budgetSelect;renderBudget();}
+  const packaging=event.target.closest("[data-budget-packaging-select]");
+  if(packaging){selectedBudgetPackagingId=packaging.dataset.budgetPackagingSelect;const row=(currentTables().packaging||[]).find(x=>String(x.sync_id||"")===selectedBudgetPackagingId);$("budget-packaging-search").value=row?.name||"";renderBudget();}
 });
 
 if (firebaseConfig.apiKey.startsWith("REEMPLAZAR") || firebaseConfig.appId.startsWith("REEMPLAZAR")) {
