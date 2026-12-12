@@ -33,6 +33,7 @@
         <button class="nav-tab active" data-tab="home" aria-current="page">Inicio</button>
         <button class="nav-tab" data-tab="ingredients">Insumos</button>
         <button class="nav-tab" data-tab="recipes">Recetas</button>
+        <button class="nav-tab" data-tab="packaging">Descartables</button>
         <button class="nav-tab" data-tab="budget">Presupuesto</button>
         <button class="nav-tab" data-tab="settings">Parámetros</button>
       </nav>
@@ -66,6 +67,15 @@
         <div class="table-wrap"><table><thead><tr><th>Insumo</th><th>Presentación</th><th>Precio</th><th>Actualización</th><th>Acciones</th></tr></thead><tbody id="ingredients-body"></tbody></table></div>
       </section>
 
+      <section class="tab-page" id="tab-packaging">
+        <div class="section-heading">
+          <div><h2>Descartables y packaging</h2><p>Registrá cajas, bases, separadores, bolsas y otros elementos. Todos se administran por unidad.</p></div>
+          <button id="new-packaging-button">Nuevo descartable</button>
+        </div>
+        <input id="packaging-filter" class="filter" type="search" placeholder="Buscar descartable…" aria-label="Buscar descartable">
+        <div class="table-wrap"><table><thead><tr><th>Descartable o packaging</th><th>Precio por unidad</th><th>Actualización</th><th>Acciones</th></tr></thead><tbody id="packaging-body"></tbody></table></div>
+      </section>
+
       <section class="tab-page" id="tab-recipes">
         <div class="section-heading">
           <div><h2>Recetas</h2><p>Administrá rendimientos, ingredientes, costos y precios de venta.</p></div>
@@ -82,6 +92,12 @@
           <label>Porciones necesarias<input id="budget-portions" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Ej. 12"></label>
         </div>
         <div id="budget-matches" class="budget-matches"></div>
+        <section class="panel budget-packaging-panel">
+          <h3>Descartables y packaging</h3>
+          <p class="muted">Agregá los elementos que necesites y definí las cantidades para este presupuesto. No se escalan automáticamente con las porciones.</p>
+          <div class="budget-packaging-controls"><label>Elemento<select id="budget-packaging-select"><option value="">Seleccioná un descartable…</option></select></label><label>Cantidad<input id="budget-packaging-qty" type="number" min="1" step="1" value="1"></label><button type="button" id="budget-packaging-add">Agregar</button></div>
+          <div id="budget-packaging-list" class="budget-packaging-list"></div>
+        </section>
         <div id="budget-result" class="budget-result muted">Buscá y seleccioná una receta para consultar sus costos.</div>
       </section>
 
