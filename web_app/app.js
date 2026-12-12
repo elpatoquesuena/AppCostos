@@ -347,7 +347,7 @@ function renderRecipes() {
 }
 
 function budgetUnit(raw) {
-  const u=String(raw??"").trim().toLowerCase().replace(/\\s/g,"");
+  const u=String(raw??"").trim().toLowerCase().replace(/\s/g,"");
   if(["kg","kilo","kilos","kilogramo","kilogramos"].includes(u)) return {dimension:"mass",factor:1000};
   if(["g","gr","gramo","gramos"].includes(u)) return {dimension:"mass",factor:1};
   if(["l","lt","lts","litro","litros"].includes(u)) return {dimension:"volume",factor:1000};
