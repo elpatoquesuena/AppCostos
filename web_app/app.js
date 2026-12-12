@@ -9,9 +9,10 @@ import { firebaseConfig } from "./firebase-config.js";
 import { initWebEditor } from "./editor.js";
 
 const $ = (id) => document.getElementById(id);
-const TABLES = ["ingredients", "ingredient_prices", "recipes", "recipe_items", "recipe_prices", "settings"];
+const TABLES = ["ingredients", "packaging", "ingredient_prices", "recipes", "recipe_items", "recipe_prices", "settings"];
 const LABELS = {
   ingredients: "Insumos",
+  packaging: "Descartables y packaging",
   ingredient_prices: "Historial de precios de insumos",
   recipes: "Recetas",
   recipe_items: "Ingredientes de recetas",
@@ -117,6 +118,7 @@ function buildSnapshotTables() {
     ingredientIds.set(syncId,id);
     rows.ingredients.push({id,name:p.name ?? "",description:p.description ?? "",qty:p.qty ?? 0,unit:p.unit ?? "",price:p.price ?? 0,updated:p.updated ?? ""});
   });
+  sorted("packaging").forEach(([syncId,p],index) => rows.packaging.push({id:index+1,name:p.name ?? "",description:p.description ?? "",price:p.price ?? 0,updated:p.updated ?? ""}));
   sorted("recipes").forEach(([syncId,p],index) => {
     const id = index + 1;
     recipeIds.set(syncId,id);
@@ -157,6 +159,7 @@ async function updateManualSnapshot() {
     currentSnapshot = saved.exists() ? saved.data() : null;
     renderAudit();
     renderIngredients();
+    renderPackaging();
     renderRecipes();
     renderBudget();
     setStatus("Copia manual actualizada correctamente a partir de los registros individuales vigentes. La sincronización automática no se modificó.","success");
@@ -172,6 +175,7 @@ async function updateManualSnapshot() {
 
 const TABLE_FIELDS = {
   ingredients:["id","name","description","qty","unit","price","updated"],
+  packaging:["id","name","description","price","updated"],
   ingredient_prices:["id","ingredient_id","price","date"],
   recipes:["id","name","description","minutes","yield_qty","yield_unit","sale_qty","sale_unit","portions_per_presentation","sale_price","updated","sale_updated"],
   recipe_items:["id","recipe_id","ingredient_id","qty","unit"],
@@ -201,8 +205,8 @@ function validateBackupWorkbook(workbook) {
   const XLSX = requireXlsx();
   const tables = {};
   for (const table of TABLES) {
-    if (!workbook.SheetNames.includes(table)) throw new Error("El archivo está incompleto: falta la hoja " + table + ".");
-    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[table],{defval:"",raw:true});
+    if (!workbook.SheetNames.includes(table) && table !== "packaging") throw new Error("El archivo está incompleto: falta la hoja " + table + ".");
+    const rows = workbook.SheetNames.includes(table) ? XLSX.utils.sheet_to_json(workbook.Sheets[table],{defval:"",raw:true}) : [];
     tables[table] = rows.map(row => {
       const clean = {};
       for (const field of TABLE_FIELDS[table]) clean[field] = row[field] ?? "";
@@ -218,7 +222,7 @@ function validateBackupWorkbook(workbook) {
     }
     return seen;
   };
-  const ingredients=unique("ingredients","id"), recipes=unique("recipes","id");
+  const ingredients=unique("ingredients","id"), packaging=unique("packaging","id"), recipes=unique("recipes","id");
   unique("ingredient_prices","id"); unique("recipe_prices","id"); unique("recipe_items","id"); unique("settings","key");
   for(const row of tables.ingredient_prices) if(!ingredients.has(String(row.ingredient_id))) throw new Error("Hay un historial de precios sin su insumo asociado.");
   for(const row of tables.recipe_prices) if(!recipes.has(String(row.recipe_id))) throw new Error("Hay un historial de precios sin su receta asociada.");
@@ -231,6 +235,7 @@ function recordsFromBackup(tables) {
   for(const table of ["ingredients","recipes"]) for(const row of tables[table]) ids[table].set(String(row.id),crypto.randomUUID().replaceAll("-",""));
   const add=(table,syncId,payload)=>records.push({table,syncId,payload});
   for(const r of tables.ingredients) add("ingredients",ids.ingredients.get(String(r.id)),{name:String(r.name??""),description:String(r.description??""),qty:Number(r.qty??0),unit:String(r.unit??""),price:Number(r.price??0),updated:String(r.updated??"")});
+  for(const r of tables.packaging) add("packaging",crypto.randomUUID().replaceAll("-",""),{name:String(r.name??""),description:String(r.description??""),price:Number(r.price??0),unit:"unidad",updated:String(r.updated??"")});
   for(const r of tables.recipes) add("recipes",ids.recipes.get(String(r.id)),{name:String(r.name??""),description:String(r.description??""),minutes:Number(r.minutes??0),yield_qty:Number(r.yield_qty??0),yield_unit:String(r.yield_unit??""),sale_qty:Number(r.sale_qty??0),sale_unit:String(r.sale_unit??""),portions_per_presentation:Number(r.portions_per_presentation??1),sale_price:Number(r.sale_price??0),updated:String(r.updated??""),sale_updated:String(r.sale_updated??"")});
   for(const r of tables.ingredient_prices) add("ingredient_prices",crypto.randomUUID().replaceAll("-",""),{ingredient_sync_id:ids.ingredients.get(String(r.ingredient_id)),price:Number(r.price??0),date:String(r.date??"")});
   for(const r of tables.recipe_prices) add("recipe_prices",crypto.randomUUID().replaceAll("-",""),{recipe_sync_id:ids.recipes.get(String(r.recipe_id)),price:Number(r.price??0),date:String(r.date??"")});
@@ -374,6 +379,12 @@ function renderIngredients() {
     <td><strong>${escapeHtml(formatMoney(r.price))}</strong></td><td>${escapeHtml(dateText(r.updated))}</td>
     <td class="row-actions"><button class="small secondary" data-edit="ingredient" data-sync-id="${escapeHtml(r.sync_id || "")}">Editar</button><button class="small secondary" data-delete="ingredient" data-sync-id="${escapeHtml(r.sync_id || "")}">Eliminar</button></td></tr>`).join("") : emptyRow(5, rows.length ? "No hay insumos que coincidan con la búsqueda." : "Todavía no hay insumos registrados.");
 }
+function renderPackaging() {
+  const rows=currentTables().packaging||[];
+  const filter=$("packaging-filter").value.trim().toLocaleLowerCase("es-AR");
+  const filtered=rows.filter(r=>String(r.name??"").toLocaleLowerCase("es-AR").includes(filter));
+  $("packaging-body").innerHTML=filtered.length?filtered.slice().sort((x,y)=>String(x.name||"").localeCompare(String(y.name||""),"es")).map(r=>'<tr><td><strong>'+escapeHtml(r.name||"Sin nombre")+'</strong>'+(r.description?'<div class="muted">'+escapeHtml(r.description)+'</div>':"")+'</td><td><strong>'+formatMoney(r.price)+'</strong></td><td>'+dateText(r.updated)+'</td><td class="row-actions"><button class="small secondary" data-edit="packaging" data-sync-id="'+escapeHtml(r.sync_id||"")+'">Editar</button><button class="small secondary" data-delete="packaging" data-sync-id="'+escapeHtml(r.sync_id||"")+'">Eliminar</button></td></tr>').join(""):emptyRow(4,rows.length?"No hay descartables que coincidan con la búsqueda.":"Todavía no hay descartables registrados.");
+}
 function renderRecipes() {
   const rows = currentTables().recipes || [];
   const filter = $("recipe-filter").value.trim().toLocaleLowerCase("es-AR");
@@ -399,10 +410,22 @@ function budgetUnit(raw) {
   return {dimension:"other:"+u,factor:1};
 }
 let selectedBudgetRecipeId = "";
+let budgetPackagingSelections = [];
+function renderBudgetPackaging() {
+  const rows=currentTables().packaging||[];
+  const select=$("budget-packaging-select"),host=$("budget-packaging-list");
+  if(!select||!host)return 0;
+  const previous=select.value;
+  select.innerHTML='<option value="">Seleccioná un descartable…</option>'+rows.slice().sort((x,y)=>String(x.name||"").localeCompare(String(y.name||""),"es")).map(r=>'<option value="'+escapeHtml(r.sync_id||"")+'">'+escapeHtml(r.name||"Sin nombre")+' — '+formatMoney(r.price)+' / unidad</option>').join("");
+  if(rows.some(r=>String(r.sync_id)===previous))select.value=previous;
+  host.innerHTML=budgetPackagingSelections.map((item,index)=>{const row=rows.find(r=>String(r.sync_id)===item.syncId);if(!row)return "";return '<div class="budget-packaging-row"><span><strong>'+escapeHtml(row.name)+'</strong><small>'+formatMoney(row.price)+' por unidad</small></span><label>Cantidad<input type="number" min="0.001" step="any" value="'+escapeHtml(item.qty)+'" data-packaging-qty="'+index+'"></label><strong>'+formatMoney(Number(item.qty)*Number(row.price))+'</strong><button type="button" class="small secondary" data-packaging-remove="'+index+'">Quitar</button></div>';}).join("")||'<p class="muted">Todavía no agregaste descartables a este presupuesto.</p>';
+  return budgetPackagingSelections.reduce((sum,item)=>{const row=rows.find(r=>String(r.sync_id)===item.syncId);return sum+(row?Number(row.price)*Number(item.qty):0);},0);
+}
 function renderBudget() {
   const search=$("budget-search"), matches=$("budget-matches"), result=$("budget-result");
   if(!search||!matches||!result) return;
   const recipes=currentTables().recipes||[];
+  const packagingCost=renderBudgetPackaging();
   const q=search.value.trim().toLocaleLowerCase("es-AR");
   const filtered=recipes.filter(r=>String(r.name||"").toLocaleLowerCase("es-AR").includes(q))
     .sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"es"));
@@ -426,9 +449,9 @@ function renderBudget() {
     else {
       const current=Number(recipe.portions_per_presentation)||1;
       const scaledIngredientCost=presentationIngredientCost*portions/current;
-      const cost=scaledIngredientCost+calc.laborCost;
+      const cost=scaledIngredientCost+calc.laborCost+packagingCost;
       const valid=margin>=0&&margin<100, suggested=valid?cost/(1-margin/100):NaN;
-      html+='<div class="budget-total"><span>Presupuesto para '+formatNumber(portions)+' porciones</span><strong>'+formatMoney(cost)+'</strong><div class="suggested-price"><span>Precio de venta sugerido</span><strong>'+(valid?formatMoney(suggested):"No disponible")+'</strong></div>'+(valid?"":'<p class="warning-text">El margen ideal debe ser igual o mayor que 0% y menor que 100%. Revisalo en Parámetros.</p>')+'</div>';
+      html+='<div class="budget-total"><span>Presupuesto para '+formatNumber(portions)+' porciones</span><strong>'+formatMoney(cost)+'</strong><p class="muted">Incluye '+formatMoney(packagingCost)+' de descartables y packaging.</p><div class="suggested-price"><span>Precio de venta sugerido</span><strong>'+(valid?formatMoney(suggested):"No disponible")+'</strong></div>'+(valid?"":'<p class="warning-text">El margen ideal debe ser igual o mayor que 0% y menor que 100%. Revisalo en Parámetros.</p>')+'</div>';
     }
   }
   result.className="budget-result";result.innerHTML='<h3>'+escapeHtml(recipe.name)+'</h3>'+html;
@@ -470,7 +493,7 @@ async function saveParameters(event) {
   }catch(error){console.error(error);setStatus(error?.message||"No se pudieron guardar los parámetros.","warning");}
 }
 async function showDetail(kind,syncId) {
-  const table=kind==="ingredient"?"ingredients":"recipes";
+  const table=kind==="ingredient"?"ingredients":kind==="packaging"?"packaging":"recipes";
   const row=(currentTables()[table]||[]).find(x=>String(x.sync_id||"")===String(syncId));
   if(!row)return;
   $("detail-title").textContent=row.name||"Detalle";
@@ -493,17 +516,17 @@ async function showDetail(kind,syncId) {
   $("detail-dialog").showModal();
 }
 async function deleteRecord(kind,syncId) {
-  const table=kind==="ingredient"?"ingredients":"recipes";
+  const table=kind==="ingredient"?"ingredients":kind==="packaging"?"packaging":"recipes";
   const row=(currentTables()[table]||[]).find(x=>String(x.sync_id||"")===String(syncId));
   if(!row)return;
   const related=(currentRecords||[]).filter(x=>x.data?.deleted!==true&&x.data?.table==="recipe_items"&&
     (kind==="ingredient"?String(x.data.payload?.ingredient_sync_id)===String(syncId):String(x.data.payload?.recipe_sync_id)===String(syncId)));
   if(kind==="ingredient"&&related.length){setStatus("No se puede eliminar: el insumo está asociado a una receta.","warning");return;}
-  const label=kind==="ingredient"?"el insumo":"la receta";
-  if(!window.confirm("¿Eliminar "+label+" «"+row.name+"»?"+(kind==="recipe"?" También se quitarán sus ingredientes asociados y el historial de precios.":" Se eliminará también su historial de precios.")))return;
+  const label=kind==="ingredient"?"el insumo":kind==="packaging"?"el descartable o packaging":"la receta";
+  if(!window.confirm("¿Eliminar "+label+" «"+row.name+"»?"+(kind==="recipe"?" También se quitarán sus ingredientes asociados y el historial de precios.":kind==="ingredient"?" Se eliminará también su historial de precios.":"")))return;
   const uid=auth.currentUser.uid, refs=[];
   refs.push({table,syncId,recordId:table+"__"+syncId});
-  const otherTables=kind==="ingredient"?["ingredient_prices"]:["recipe_items","recipe_prices"];
+  const otherTables=kind==="ingredient"?["ingredient_prices"]:kind==="packaging"?[]:["recipe_items","recipe_prices"];
   for(const item of currentRecords){
     const d=item.data||{},t=d.table,s=String(d.syncId||item.id.split("__").slice(1).join("__"));
     if(d.deleted===true||!otherTables.includes(t))continue;
@@ -516,7 +539,7 @@ async function deleteRecord(kind,syncId) {
     for(const ref of docs)snaps.push(await tx.get(ref));
     refs.forEach((item,i)=>{const snap=snaps[i];if(!snap.exists())return;const d=snap.data();tx.set(docs[i],{table:item.table,syncId:item.syncId,version:Number(d.version||0)+1,deleted:true,payload:d.payload||{},updatedAt:new Date()});});
   });
-  setStatus(kind==="ingredient"?"Insumo eliminado.":"Receta eliminada.","success");
+  setStatus(kind==="ingredient"?"Insumo eliminado.":kind==="packaging"?"Descartable eliminado.":"Receta eliminada.","success");
 }
 async function loadData() {
   if (!auth.currentUser) return;
@@ -532,6 +555,7 @@ async function loadData() {
     currentRecords = recordsSnap.docs.map(d => ({ id: d.id, data: d.data() }));
     renderAudit();
     renderIngredients();
+    renderPackaging();
     renderRecipes();
     renderBudget();
     renderHomeAndParameters();
@@ -542,6 +566,7 @@ async function loadData() {
       currentRecords = snapshot.docs.map(d => ({ id: d.id, data: d.data() }));
       renderAudit();
       renderIngredients();
+      renderPackaging();
       renderRecipes();
       renderBudget();
       renderHomeAndParameters();
@@ -577,6 +602,10 @@ $("backup-button").addEventListener("click", () => {
   if (window.confirm("Se reemplazará la copia manual actual por una fotografía completa de los registros individuales vigentes. Los registros de sincronización no se modificarán. ¿Querés continuar?")) updateManualSnapshot();
 });
 $("ingredient-filter").addEventListener("input", renderIngredients);
+$("packaging-filter").addEventListener("input",renderPackaging);
+$("budget-packaging-add").addEventListener("click",()=>{const id=$("budget-packaging-select").value;if(!id)return;const qty=Number($("budget-packaging-qty").value||1);if(!(qty>0))return;const existing=budgetPackagingSelections.find(x=>x.syncId===id);if(existing)existing.qty=Number(existing.qty)+qty;else budgetPackagingSelections.push({syncId:id,qty});$("budget-packaging-qty").value="1";renderBudget();});
+$("budget-packaging-list").addEventListener("change",event=>{const index=event.target.dataset.packagingQty;if(index===undefined)return;const qty=Number(event.target.value);if(qty>0){budgetPackagingSelections[Number(index)].qty=qty;renderBudget();}});
+$("budget-packaging-list").addEventListener("click",event=>{const index=event.target.dataset.packagingRemove;if(index===undefined)return;budgetPackagingSelections.splice(Number(index),1);renderBudget();});
 $("recipe-filter").addEventListener("input", renderRecipes);
 $("budget-search").addEventListener("input", renderBudget);
 $("budget-portions").addEventListener("input", renderBudget);
