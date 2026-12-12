@@ -3,7 +3,7 @@ import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 import {
-  getFirestore, collection, doc, getDoc, getDocs, onSnapshot, setDoc, serverTimestamp
+  getFirestore, collection, doc, getDoc, getDocs, onSnapshot, setDoc, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { initWebEditor } from "./editor.js";
@@ -164,6 +164,85 @@ async function updateManualSnapshot() {
   }
 }
 
+
+function exportBackupFile() {
+  try {
+    if (!currentRecords.length) throw new Error("No hay registros individuales para exportar.");
+    const backup = {formatVersion:1,exportedAt:new Date().toISOString(),tables:buildSnapshotTables()};
+    const blob = new Blob([JSON.stringify(backup,null,2)],{type:"application/json;charset=utf-8"});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `AppCostos-backup-${new Date().toISOString().slice(0,10)}.json`;
+    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+    setStatus("Respaldo descargado correctamente. Guardalo en un lugar seguro.","success");
+  } catch(error) { console.error(error); setStatus(error?.message || "No se pudo generar el respaldo.","warning"); }
+}
+
+function validateBackup(backup) {
+  if (!backup || typeof backup!=="object" || backup.formatVersion!==1 || !backup.tables || typeof backup.tables!=="object") throw new Error("El archivo no tiene un formato de respaldo de AppCostos compatible.");
+  const tables={};
+  for (const table of TABLES) {
+    if (!Array.isArray(backup.tables[table])) throw new Error(`El respaldo está incompleto: falta la tabla ${LABELS[table]}.`);
+    tables[table]=backup.tables[table];
+    if (tables[table].some(row=>!row || typeof row!=="object" || Array.isArray(row))) throw new Error(`El respaldo contiene filas inválidas en ${LABELS[table]}.`);
+  }
+  const unique=(table,field)=>{
+    const seen=new Set();
+    for(const row of tables[table]) { const value=String(row[field]??""); if(!value||seen.has(value)) throw new Error(`Hay identificadores vacíos o repetidos en ${LABELS[table]}.`); seen.add(value); }
+    return seen;
+  };
+  const ingredients=unique("ingredients","id"), recipes=unique("recipes","id");
+  unique("ingredient_prices","id"); unique("recipe_prices","id"); unique("recipe_items","id"); unique("settings","key");
+  for(const row of tables.ingredient_prices) if(!ingredients.has(String(row.ingredient_id))) throw new Error("Hay un historial de precios sin su insumo asociado.");
+  for(const row of tables.recipe_prices) if(!recipes.has(String(row.recipe_id))) throw new Error("Hay un historial de precios sin su receta asociada.");
+  for(const row of tables.recipe_items) if(!ingredients.has(String(row.ingredient_id))||!recipes.has(String(row.recipe_id))) throw new Error("Hay ingredientes de recetas con referencias incompletas.");
+  return tables;
+}
+
+function recordsFromBackup(tables) {
+  const ids={ingredients:new Map(),recipes:new Map()}, records=[];
+  for(const table of ["ingredients","recipes"]) for(const row of tables[table]) ids[table].set(String(row.id),crypto.randomUUID().replaceAll("-",""));
+  const add=(table,syncId,payload)=>records.push({table,syncId,payload});
+  for(const r of tables.ingredients) add("ingredients",ids.ingredients.get(String(r.id)),{name:String(r.name??""),description:String(r.description??""),qty:Number(r.qty??0),unit:String(r.unit??""),price:Number(r.price??0),updated:String(r.updated??"")});
+  for(const r of tables.recipes) add("recipes",ids.recipes.get(String(r.id)),{name:String(r.name??""),description:String(r.description??""),minutes:Number(r.minutes??0),yield_qty:Number(r.yield_qty??0),yield_unit:String(r.yield_unit??""),sale_qty:Number(r.sale_qty??0),sale_unit:String(r.sale_unit??""),portions_per_presentation:Number(r.portions_per_presentation??1),sale_price:Number(r.sale_price??0),updated:String(r.updated??""),sale_updated:String(r.sale_updated??"")});
+  for(const r of tables.ingredient_prices) add("ingredient_prices",crypto.randomUUID().replaceAll("-",""),{ingredient_sync_id:ids.ingredients.get(String(r.ingredient_id)),price:Number(r.price??0),date:String(r.date??"")});
+  for(const r of tables.recipe_prices) add("recipe_prices",crypto.randomUUID().replaceAll("-",""),{recipe_sync_id:ids.recipes.get(String(r.recipe_id)),price:Number(r.price??0),date:String(r.date??"")});
+  for(const r of tables.recipe_items) add("recipe_items",crypto.randomUUID().replaceAll("-",""),{recipe_sync_id:ids.recipes.get(String(r.recipe_id)),ingredient_sync_id:ids.ingredients.get(String(r.ingredient_id)),qty:Number(r.qty??0),unit:String(r.unit??"")});
+  for(const r of tables.settings) add("settings",String(r.key),{key:String(r.key),value:String(r.value??"")});
+  for(const r of records) for(const value of Object.values(r.payload)) if(typeof value==="number"&&!Number.isFinite(value)) throw new Error("El respaldo contiene valores numéricos inválidos.");
+  return records;
+}
+
+async function importBackupFile(file) {
+  if(!auth.currentUser||!file) return;
+  const button=$("import-backup-button"); button.disabled=true; button.textContent="Importando…";
+  try {
+    const tables=validateBackup(JSON.parse(await file.text()));
+    const imported=recordsFromBackup(tables);
+    const confirmed=window.confirm("Esta operación reemplazará los datos sincronizados de tu cuenta por el contenido del archivo. Los registros actuales se marcarán como eliminados y se publicarán los del respaldo. Antes de continuar, asegurate de que ningún teléfono tenga cambios pendientes de sincronizar. ¿Querés importar este respaldo?");
+    if(!confirmed) return;
+    const uid=auth.currentUser.uid, old=currentRecords.slice(), oldById=new Map(old.map(x=>[x.id,x.data||{}])), writes=[];
+    for(const item of old) {
+      const d=item.data||{}, parts=item.id.split("__");
+      writes.push({ref:doc(db,"users",uid,"records",item.id),data:{table:d.table||parts[0],syncId:String(d.syncId||parts.slice(1).join("__")),version:Number(d.version||0)+1,deleted:true,payload:d.payload||{},updatedAt:new Date()}});
+    }
+    for(const item of imported) {
+      const id=item.table+"__"+item.syncId, previous=oldById.get(id);
+      writes.push({ref:doc(db,"users",uid,"records",id),data:{table:item.table,syncId:item.syncId,version:Number(previous?.version||0)+1,deleted:false,payload:item.payload,updatedAt:new Date()}});
+    }
+    for(let i=0;i<writes.length;i+=400) {
+      const batch=writeBatch(db);
+      for(const w of writes.slice(i,i+400)) batch.set(w.ref,w.data);
+      await batch.commit();
+    }
+    await setDoc(doc(db,"users",uid,"appData","current"),{formatVersion:1,updatedAt:serverTimestamp(),tables});
+    await loadData();
+    setStatus("Respaldo importado correctamente. Los datos nuevos ya están publicados para sincronizarse con Android.","success");
+  } catch(error) { console.error(error); setStatus(error?.message||"No se pudo importar el respaldo.","warning"); }
+  finally { button.disabled=false; button.textContent="Importar respaldo"; $("import-backup-file").value=""; }
+}
+
 function renderAudit() {
   const snapshotTables = tablesFromSnapshot();
   const active = new Map(TABLES.map(t => [t, new Map()]));
@@ -286,6 +365,9 @@ $("login-form").addEventListener("submit", async (event) => {
 });
 $("logout-button").addEventListener("click", () => signOut(auth));
 $("refresh-button").addEventListener("click", loadData);
+$("export-backup-button").addEventListener("click",exportBackupFile);
+$("import-backup-button").addEventListener("click",()=>$("import-backup-file").click());
+$("import-backup-file").addEventListener("change",event=>{const file=event.target.files?.[0];if(file)importBackupFile(file);});
 $("backup-button").addEventListener("click", () => {
   if (window.confirm("Se reemplazará la copia manual actual por una fotografía completa de los registros individuales vigentes. Los registros de sincronización no se modificarán. ¿Querés continuar?")) updateManualSnapshot();
 });
