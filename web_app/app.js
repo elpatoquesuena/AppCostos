@@ -45,7 +45,12 @@ function formatMoney(value) {
   const n = Number(value);
   return Number.isFinite(n) ? new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 }).format(n) : "—";
 }
-function formatSuggestedMoney(value,decimals) {\n  const digits=Math.max(0,Math.min(12,Number(decimals)||0));\n  const n=Number(value);\n  return Number.isFinite(n)?new Intl.NumberFormat("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:digits,maximumFractionDigits:digits}).format(n):"—";\n}\nfunction dateText(value) {
+function formatSuggestedMoney(value,decimals) {
+  const digits=Math.max(0,Math.min(12,Number(decimals)||0));
+  const n=Number(value);
+  return Number.isFinite(n)?new Intl.NumberFormat("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:digits,maximumFractionDigits:digits}).format(n):"—";
+}
+function dateText(value) {
   if (!value) return "—";
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? String(value) : new Intl.DateTimeFormat("es-AR").format(d);
