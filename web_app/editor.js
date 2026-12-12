@@ -2,6 +2,7 @@ import { doc, runTransaction } from "https://www.gstatic.com/firebasejs/11.10.0/
 
 let auth = null;
 let db = null;
+let saving = false;
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uuid = () => crypto.randomUUID().replaceAll("-", "");
@@ -72,6 +73,7 @@ function openEditor(kind, row) {
 }
 async function save(event) {
   event.preventDefault();
+  if (saving) return;
   const form = event.currentTarget;
   const kind = form.dataset.kind;
   const ingredient = kind === "ingredient";
@@ -121,6 +123,9 @@ async function save(event) {
       history = {table:"recipe_prices",syncId:uuid(),payload:{recipe_sync_id:syncId,price:values.sale_price,date:now}};
     }
   }
+  const submitButton = form.querySelector('button[type="submit"]');
+  saving = true;
+  if (submitButton) submitButton.disabled = true;
   try {
     const uid = auth.currentUser.uid;
     const mainRef = doc(db,"users",uid,"records",table+"__"+syncId);
@@ -161,6 +166,9 @@ async function save(event) {
   } catch (error) {
     console.error(error);
     $("editor-error").textContent = error?.message || "No se pudo guardar el cambio.";
+  } finally {
+    saving = false;
+    if (submitButton) submitButton.disabled = false;
   }
 }
 export function initWebEditor(firebaseAuth, firestore) {
