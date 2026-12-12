@@ -89,3 +89,15 @@ table{min-width:700px}th,td{padding:12px 14px}
 .budget-grand-total strong{font-size:24px;color:#17365d}
 .budget-total .suggested-price{border-top:1px solid #d7e4f3}
 @media(max-width:600px){.budget-breakdown>div,.budget-grand-total{align-items:flex-start}.budget-summary strong{font-size:17px}}
+
+/* Jerarquía visual del presupuesto: el precio sugerido es el resultado principal. */
+.budget-total{background:#fff;border:1px solid #e2e8f0;padding:18px}
+.budget-breakdown-title{display:block;color:#526174;font-size:13px;font-weight:700}
+.budget-breakdown{margin-top:8px}
+.budget-grand-total{margin-top:8px;padding:13px 12px;border-top:1px solid #d7e0eb;background:#f8fafc}
+.budget-grand-total span{font-size:13px;color:#526174}
+.budget-grand-total strong{font-size:20px;color:#24354b}
+.budget-total .suggested-price{display:block;margin-top:16px;padding:18px;border:0;border-radius:12px;background:#17365d;text-align:center}
+.budget-total .suggested-price span{font-size:13px;font-weight:700;color:#dce8f7}
+.budget-total .suggested-price strong{display:block;margin-top:7px;font-size:clamp(30px,4vw,40px);line-height:1.15;letter-spacing:-1px;color:#fff}
+@media(max-width:600px){.budget-total .suggested-price strong{font-size:32px}.budget-grand-total strong{font-size:19px}}
