@@ -154,6 +154,7 @@ async function updateManualSnapshot() {
     renderAudit();
     renderIngredients();
     renderRecipes();
+    renderBudget();
     setStatus("Copia manual actualizada correctamente a partir de los registros individuales vigentes. La sincronización automática no se modificó.","success");
   } catch (error) {
     console.error(error);
@@ -344,6 +345,76 @@ function renderRecipes() {
     <td>${escapeHtml(formatNumber(r.yield_qty))} ${escapeHtml(r.yield_unit || "")}</td>
     <td>${escapeHtml(formatMoney(r.sale_price))}</td><td>${escapeHtml(dateText(r.updated))}</td><td><button class="small secondary" data-edit="recipe" data-sync-id="${escapeHtml(r.sync_id || "")}">Editar</button></td></tr>`).join("") : emptyRow(5, "No hay recetas que coincidan con la búsqueda.");
 }
+
+function budgetUnit(raw) {
+  const u=String(raw??"").trim().toLowerCase().replace(/\\s/g,"");
+  if(["kg","kilo","kilos","kilogramo","kilogramos"].includes(u)) return {dimension:"mass",factor:1000};
+  if(["g","gr","gramo","gramos"].includes(u)) return {dimension:"mass",factor:1};
+  if(["l","lt","lts","litro","litros"].includes(u)) return {dimension:"volume",factor:1000};
+  if(["ml","cc","mililitro","mililitros"].includes(u)) return {dimension:"volume",factor:1};
+  if(["unidad","unidades","u","unid"].includes(u)) return {dimension:"count",factor:1};
+  return {dimension:"other:"+u,factor:1};
+}
+function renderBudget() {
+  const select=$("budget-recipe"), input=$("budget-portions"), result=$("budget-result");
+  if(!select||!input||!result) return;
+  const tables=tablesForDisplay()||{};
+  const recipes=Array.isArray(tables.recipes)?tables.recipes:[];
+  const previous=select.value;
+  select.innerHTML='<option value="">Seleccioná una receta…</option>'+recipes
+    .slice().sort((a,b)=>String(a.name??"").localeCompare(String(b.name??""),"es"))
+    .map(r=>'<option value="'+escapeHtml(r.sync_id??("snapshot:"+r.id))+'">'+escapeHtml(r.name||"Sin nombre")+'</option>').join("");
+  if([...select.options].some(o=>o.value===previous)) select.value=previous;
+  const recipe=recipes.find(r=>(r.sync_id??("snapshot:"+r.id))===select.value);
+  if(!recipe) { result.className="budget-result muted"; result.textContent="Seleccioná una receta para consultar sus costos."; return; }
+  const getRelated=(table, recipeRow)=>{
+    const rows=Array.isArray(tables[table])?tables[table]:[];
+    return rows.filter(row=>row.recipe_sync_id!=null
+      ? String(row.recipe_sync_id)===String(recipeRow.sync_id)
+      : String(row.recipe_id)===String(recipeRow.id));
+  };
+  const ingredients=Array.isArray(tables.ingredients)?tables.ingredients:[];
+  const recipeItems=getRelated("recipe_items",recipe);
+  if(!recipeItems.length) { result.className="budget-result warning"; result.textContent="Esta receta no tiene ingredientes asociados. Agregalos desde la app para poder calcular el presupuesto."; return; }
+  let batchCost=0, problem="";
+  for(const item of recipeItems) {
+    const ingredient=ingredients.find(x=>item.ingredient_sync_id!=null
+      ? String(x.sync_id)===String(item.ingredient_sync_id)
+      : String(x.id)===String(item.ingredient_id));
+    if(!ingredient) { problem="Hay un ingrediente asociado que no está disponible."; break; }
+    const used=budgetUnit(item.unit), pack=budgetUnit(ingredient.unit);
+    const packQty=Number(ingredient.qty), usedQty=Number(item.qty), price=Number(ingredient.price);
+    if(used.dimension!==pack.dimension) { problem="Las unidades de "+(ingredient.name||"un ingrediente")+" son incompatibles."; break; }
+    if(!(packQty>0)||!Number.isFinite(usedQty)||!Number.isFinite(price)) { problem="Revisá la cantidad y el precio de "+(ingredient.name||"un ingrediente")+"."; break; }
+    batchCost+=(price/(packQty*pack.factor))*(usedQty*used.factor);
+  }
+  const settings=Array.isArray(tables.settings)?tables.settings:[];
+  const setting=(key,fallback)=>{const row=settings.find(x=>String(x.key)===key);return row?Number(row.value):fallback;};
+  const hourlyRate=setting("hourly_rate",0), margin=setting("ideal_margin",60);
+  const minutes=Number(recipe.minutes)||0;
+  batchCost+=(minutes/60)*hourlyRate;
+  const yieldQty=Number(recipe.yield_qty), saleQty=Number(recipe.sale_qty);
+  const yieldUnit=budgetUnit(recipe.yield_unit), saleUnit=budgetUnit(recipe.sale_unit);
+  if(!problem&&(yieldUnit.dimension!==saleUnit.dimension||!(yieldQty>0)||!(saleQty>0))) problem="El rendimiento y la presentación de venta usan unidades incompatibles o cantidades inválidas.";
+  if(problem) { result.className="budget-result warning"; result.textContent=problem; return; }
+  const presentationCost=batchCost*(saleQty*saleUnit.factor)/(yieldQty*yieldUnit.factor);
+  const currentPortions=Number(recipe.portions_per_presentation)||1;
+  const portions=Number(input.value);
+  const money=value=>formatMoney(value);
+  let html='<div class="budget-summary"><div><span>Costo de la receta completa</span><strong>'+money(batchCost)+'</strong></div><div><span>Costo por presentación ('+formatNumber(currentPortions)+' porciones)</span><strong>'+money(presentationCost)+'</strong></div><div><span>Precio de venta actual</span><strong>'+money(recipe.sale_price)+'</strong></div><div><span>Margen ideal configurado</span><strong>'+formatNumber(margin)+'%</strong></div></div>';
+  if(input.value.trim()!=="") {
+    if(!(portions>0)) html+='<p class="warning-text">Ingresá una cantidad de porciones mayor que cero.</p>';
+    else {
+      const cost=presentationCost*portions/currentPortions;
+      const canSuggest=margin>=0&&margin<100;
+      const suggested=canSuggest?cost/(1-margin/100):NaN;
+      html+='<div class="budget-total"><span>Presupuesto para '+formatNumber(portions)+' porciones</span><strong>'+money(cost)+'</strong><div class="suggested-price"><span>Precio de venta sugerido</span><strong>'+(canSuggest?money(suggested):"No disponible")+'</strong></div>'+(canSuggest?"":'<p class="warning-text">El margen ideal debe ser igual o mayor que 0% y menor que 100%. Revisalo en Parámetros.</p>')+'</div>';
+    }
+  }
+  result.className="budget-result";
+  result.innerHTML=html;
+}
+
 async function loadData() {
   if (!auth.currentUser) return;
   setStatus("Consultando la copia manual y los registros individuales…");
@@ -359,6 +430,7 @@ async function loadData() {
     renderAudit();
     renderIngredients();
     renderRecipes();
+    renderBudget();
 
     // Keep the web view synchronized while Android publishes record changes.
     if (unsubscribeRecords) unsubscribeRecords();
@@ -367,6 +439,7 @@ async function loadData() {
       renderAudit();
       renderIngredients();
       renderRecipes();
+    renderBudget();
     }, (error) => {
       console.error(error);
       setStatus("No se pudo mantener la actualización en tiempo real. Podés usar el botón Actualizar para volver a consultar.", "warning");
@@ -400,6 +473,8 @@ $("backup-button").addEventListener("click", () => {
 });
 $("ingredient-filter").addEventListener("input", renderIngredients);
 $("recipe-filter").addEventListener("input", renderRecipes);
+$("budget-recipe").addEventListener("change", renderBudget);
+$("budget-portions").addEventListener("input", renderBudget);
 
 if (firebaseConfig.apiKey.startsWith("REEMPLAZAR") || firebaseConfig.appId.startsWith("REEMPLAZAR")) {
   initError = "Falta configurar la aplicación web en web_app/firebase-config.js. Registrá una app Web en Firebase Console y pegá su configuración.";
