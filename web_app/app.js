@@ -539,7 +539,8 @@ async function loadData() {
       renderAudit();
       renderIngredients();
       renderRecipes();
-    renderBudget();
+      renderBudget();
+      renderHomeAndParameters();
     }, (error) => {
       console.error(error);
       setStatus("No se pudo mantener la actualización en tiempo real. Podés usar el botón Actualizar para volver a consultar.", "warning");
@@ -589,10 +590,6 @@ document.addEventListener("click",event=>{
   const budget=event.target.closest("[data-budget-select]");
   if(budget){selectedBudgetRecipeId=budget.dataset.budgetSelect;renderBudget();}
 });
-function activateTab(name){
-  document.querySelectorAll(".nav-tab").forEach(x=>{const active=x.dataset.tab===name;x.classList.toggle("active",active);if(active)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current");});
-  document.querySelectorAll(".tab-page").forEach(x=>x.classList.toggle("active",x.id==="tab-"+name));
-}
 
 if (firebaseConfig.apiKey.startsWith("REEMPLAZAR") || firebaseConfig.appId.startsWith("REEMPLAZAR")) {
   initError = "Falta configurar la aplicación web en web_app/firebase-config.js. Registrá una app Web en Firebase Console y pegá su configuración.";
