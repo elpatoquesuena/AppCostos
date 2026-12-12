@@ -410,21 +410,32 @@ function budgetUnit(raw) {
   return {dimension:"other:"+u,factor:1};
 }
 let selectedBudgetRecipeId = "";
-let budgetPackagingSelections = [];
+let budgetPackagingSelections = [];\nlet selectedBudgetPackagingId = "";
 function renderBudgetPackaging() {
   const rows=currentTables().packaging||[];
-  const select=$("budget-packaging-select"),host=$("budget-packaging-list");
-  if(!select||!host)return 0;
-  const previous=select.value;
-  select.innerHTML='<option value="">Seleccioná un descartable…</option>'+rows.slice().sort((x,y)=>String(x.name||"").localeCompare(String(y.name||""),"es")).map(r=>'<option value="'+escapeHtml(r.sync_id||"")+'">'+escapeHtml(r.name||"Sin nombre")+' — '+formatMoney(r.price)+' / unidad</option>').join("");
-  if(rows.some(r=>String(r.sync_id)===previous))select.value=previous;
+  const search=$("budget-packaging-search"), matches=$("budget-packaging-matches"), host=$("budget-packaging-list");
+  if(!search||!matches||!host)return 0;
+  const q=search.value.trim().toLocaleLowerCase("es-AR");
+  const selected=budgetPackagingSelections.map(x=>x.syncId);
+  const filtered=rows.filter(r=>String(r.name||"").toLocaleLowerCase("es-AR").includes(q))
+    .sort((x,y)=>String(x.name||"").localeCompare(String(y.name||""),"es"));
+  matches.innerHTML=filtered.length?filtered.map(r=>'<button type="button" class="budget-match '+(selectedBudgetPackagingId===String(r.sync_id||"")?'selected':'')+'" data-budget-packaging-select="'+escapeHtml(r.sync_id||"")+'">'+escapeHtml(r.name||"Sin nombre")+' — '+formatMoney(r.price)+'/u</button>').join(""):'<p class="muted">'+(q?'No se encontraron descartables.':'Escribí para buscar un descartable.')+'</p>';
   host.innerHTML=budgetPackagingSelections.map((item,index)=>{const row=rows.find(r=>String(r.sync_id)===item.syncId);if(!row)return "";return '<div class="budget-packaging-row"><span><strong>'+escapeHtml(row.name)+'</strong><small>'+formatMoney(row.price)+' por unidad</small></span><label>Cantidad<input type="number" min="1" step="1" value="'+escapeHtml(item.qty)+'" data-packaging-qty="'+index+'"></label><strong>'+formatMoney(Number(item.qty)*Number(row.price))+'</strong><button type="button" class="small secondary" data-packaging-remove="'+index+'">Quitar</button></div>';}).join("")||'<p class="muted">Todavía no agregaste descartables a este presupuesto.</p>';
   return budgetPackagingSelections.reduce((sum,item)=>{const row=rows.find(r=>String(r.sync_id)===item.syncId);return sum+(row?Number(row.price)*Number(item.qty):0);},0);
+}
+function roundSuggestedPrice(value,decimals,mode) {
+  if(!Number.isFinite(value)) return NaN;
+  const factor=Math.pow(10,decimals);
+  if(!Number.isFinite(factor)||factor===0) return NaN;
+  const scaled=value*factor;
+  if(!Number.isFinite(scaled)) return NaN;
+  const rounded=mode==="up"?Math.ceil(scaled):mode==="down"?Math.floor(scaled):Math.round(scaled);
+  return rounded/factor;
 }
 function renderBudget() {
   const search=$("budget-search"), matches=$("budget-matches"), result=$("budget-result");
   if(!search||!matches||!result) return;
-  const recipes=currentTables().recipes||[];
+  const tables=currentTables(), recipes=tables.recipes||[], ingredients=tables.ingredients||[], packagingRows=tables.packaging||[], settings=tables.settings||[];
   const packagingCost=renderBudgetPackaging();
   const q=search.value.trim().toLocaleLowerCase("es-AR");
   const filtered=recipes.filter(r=>String(r.name||"").toLocaleLowerCase("es-AR").includes(q))
@@ -435,23 +446,32 @@ function renderBudget() {
   const calc=recipeCost(recipe);
   if(calc.error){result.className="budget-result warning";result.textContent=calc.error;return;}
   if(!calc.items.length){result.className="budget-result warning";result.textContent="Esta receta no tiene ingredientes asociados. Agregalos desde Recetas para calcular el presupuesto.";return;}
-  const marginRow=(currentTables().settings||[]).find(x=>x.key==="ideal_margin");
-  const margin=marginRow?Number(marginRow.value):60;
+  const value=key=>settings.find(x=>x.key===key)?.value;
+  const margin=Number(value("ideal_margin")??60);
+  const roundingDecimals=Number(value("price_rounding_decimals")??0);
+  const roundingMode=String(value("price_rounding_mode")??"symmetric");
   const yi=ingredientUnitInfo(recipe.yield_unit), si=ingredientUnitInfo(recipe.sale_unit);
   if(yi.dimension!==si.dimension||!(Number(recipe.yield_qty)>0)||!(Number(recipe.sale_qty)>0)){result.className="budget-result warning";result.textContent="El rendimiento y la presentación de venta usan unidades incompatibles o cantidades inválidas.";return;}
+  const basePortions=Number(recipe.portions_per_presentation)||1;
   const presentationFactor=(Number(recipe.sale_qty)*si.factor)/(Number(recipe.yield_qty)*yi.factor);
   const presentationIngredientCost=calc.ingredientCost*presentationFactor;
-  const presentationCost=presentationIngredientCost+calc.laborCost;
   const portions=Number($("budget-portions").value);
-  let html='<div class="budget-summary"><div><span>Costo de la receta completa</span><strong>'+formatMoney(calc.cost)+'</strong></div><div><span>Costo por presentación ('+formatNumber(recipe.portions_per_presentation||1)+' porciones)</span><strong>'+formatMoney(presentationCost)+'</strong></div><div><span>Precio de venta actual</span><strong>'+formatMoney(recipe.sale_price)+'</strong></div><div><span>Margen ideal configurado</span><strong>'+formatNumber(margin)+'%</strong></div></div>';
+  const recipeIngredientIds=new Set(calc.items.map(item=>{const row=findIngredient(item);return row?String(row.sync_id||""): "";}));
+  const updateDates=[];
+  for(const id of recipeIngredientIds){const row=ingredients.find(x=>String(x.sync_id||"")===id);if(row?.updated){const d=new Date(row.updated);if(!Number.isNaN(d.getTime()))updateDates.push(d);}}
+  for(const item of budgetPackagingSelections){const row=packagingRows.find(x=>String(x.sync_id||"")===item.syncId);if(row?.updated){const d=new Date(row.updated);if(!Number.isNaN(d.getTime()))updateDates.push(d);}}
+  const oldestUpdate=updateDates.length?new Date(Math.min(...updateDates.map(d=>d.getTime()))):null;
+  let html='<div class="budget-summary"><div><span>Precio de venta ('+formatNumber(basePortions)+' porciones)</span><strong>'+formatMoney(recipe.sale_price)+'</strong></div><div><span>Margen ideal configurado</span><strong>'+formatNumber(margin)+'%</strong></div><div><span>Insumos de la receta base ('+formatNumber(basePortions)+' porciones)</span><strong>'+formatMoney(presentationIngredientCost)+'</strong></div><div><span>Actualizado</span><strong>'+dateText(oldestUpdate?oldestUpdate.toISOString():null)+'</strong></div></div>';
   if($("budget-portions").value.trim()!==""){
     if(!(portions>0)) html+='<p class="warning-text">Ingresá una cantidad de porciones mayor que cero.</p>';
     else {
-      const current=Number(recipe.portions_per_presentation)||1;
-      const scaledIngredientCost=presentationIngredientCost*portions/current;
-      const cost=scaledIngredientCost+calc.laborCost+packagingCost;
-      const valid=margin>=0&&margin<100, suggested=valid?cost/(1-margin/100):NaN;
-      html+='<div class="budget-total"><span>Presupuesto para '+formatNumber(portions)+' porciones</span><strong>'+formatMoney(cost)+'</strong><p class="muted">Incluye '+formatMoney(packagingCost)+' de descartables y packaging.</p><div class="suggested-price"><span>Precio de venta sugerido</span><strong>'+(valid?formatMoney(suggested):"No disponible")+'</strong></div>'+(valid?"":'<p class="warning-text">El margen ideal debe ser igual o mayor que 0% y menor que 100%. Revisalo en Parámetros.</p>')+'</div>';
+      const scaledIngredientCost=presentationIngredientCost*portions/basePortions;
+      const totalCost=scaledIngredientCost+calc.laborCost+packagingCost;
+      const valid=margin>=0&&margin<100&&Number.isSafeInteger(roundingDecimals)&&Math.abs(roundingDecimals)<=12;
+      const unrounded=valid?totalCost/(1-margin/100):NaN;
+      const suggested=valid?roundSuggestedPrice(unrounded,roundingDecimals,roundingMode):NaN;
+      const contribution=valid?suggested-totalCost:NaN;
+      html+='<div class="budget-total"><span>Desglose del presupuesto para '+formatNumber(portions)+' porciones</span><div class="budget-breakdown"><div><span>Costo de los insumos</span><strong>'+formatMoney(scaledIngredientCost)+'</strong></div><div><span>Costo de mano de obra</span><strong>'+formatMoney(calc.laborCost)+'</strong></div><div><span>Costo de descartables y packaging</span><strong>'+formatMoney(packagingCost)+'</strong></div><div><span>Margen de contribución</span><strong>'+(valid?formatMoney(contribution):"No disponible")+'</strong></div></div><div class="budget-grand-total"><span>Costo total</span><strong>'+formatMoney(totalCost)+'</strong></div><div class="suggested-price"><span>Precio de venta sugerido</span><strong>'+(valid?formatMoney(suggested):"No disponible")+'</strong></div>'+(valid?"":'<p class="warning-text">Revisá el margen ideal y la configuración del redondeo en Parámetros.</p>')+'</div>';
     }
   }
   result.className="budget-result";result.innerHTML='<h3>'+escapeHtml(recipe.name)+'</h3>'+html;
@@ -464,7 +484,7 @@ function renderHomeAndParameters() {
   const value=key=>settings.find(x=>x.key===key)?.value;
   const rate=Number(value("hourly_rate")??0), margin=Number(value("ideal_margin")??60);
   if(document.activeElement!==$("hourly-rate")) $("hourly-rate").value=String(rate);
-  if(document.activeElement!==$("ideal-margin")) $("ideal-margin").value=String(margin);
+  if(document.activeElement!==$("ideal-margin")) $("ideal-margin").value=String(margin);\n  const decimals=Number(value("price_rounding_decimals")??0), mode=String(value("price_rounding_mode")??"symmetric");\n  if(document.activeElement!==$("price-rounding-decimals")) $("price-rounding-decimals").value=String(decimals);\n  if(document.activeElement!==$("price-rounding-mode")) $("price-rounding-mode").value=mode;
   const updated=value("hourly_rate_updated");
   $("hourly-updated").textContent=updated?"Última actualización del valor hora: "+dateText(updated):"Todavía no se registró una actualización del valor hora.";
   const alert=$("hourly-alert");
@@ -479,7 +499,7 @@ async function saveParameters(event) {
   const rate=Number($("hourly-rate").value), margin=Number($("ideal-margin").value);
   if(!Number.isFinite(rate)||rate<0||!Number.isFinite(margin)||margin<0||margin>=100){setStatus("Revisá los parámetros: el valor hora no puede ser negativo y el margen debe estar entre 0% y menos de 100%.","warning");return;}
   const uid=auth.currentUser.uid, now=new Date().toISOString();
-  const entries=[["hourly_rate",String(rate)],["ideal_margin",String(margin)]];
+  const entries=[["hourly_rate",String(rate)],["ideal_margin",String(margin)],["price_rounding_decimals",String(decimals)],["price_rounding_mode",mode]];
   const previous=(currentTables().settings||[]).find(x=>x.key==="hourly_rate");
   if(!previous||Number(previous.value)!==rate) entries.push(["hourly_rate_updated",now]);
   try{
