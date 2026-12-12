@@ -11,6 +11,30 @@ const number = value => {
   return Number(s.replace(",", "."));
 };
 const basePrice = (price, qty, unit) => qty > 0 ? price * (["g","gr","gramo","gramos","ml","cc","mililitro","mililitros"].includes(String(unit).toLowerCase()) ? 1000 : 1) / qty : 0;
+function recipeItemsFor(row) {
+  const rows = window.__appCostosRows?.recipe_items || [];
+  return rows.filter(item => item.recipe_sync_id != null
+    ? String(item.recipe_sync_id) === String(row?.sync_id)
+    : String(item.recipe_id) === String(row?.id));
+}
+function renderRecipeItems(row) {
+  const host = $("recipe-items-editor");
+  if (!host) return;
+  const ingredients = window.__appCostosRows?.ingredients || [];
+  const related = row ? recipeItemsFor(row) : [];
+  const options = '<option value="">Seleccioná un insumo…</option>' + ingredients
+    .slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"es"))
+    .map(item=>'<option value="'+esc(item.sync_id || ("snapshot:"+item.id))+'">'+esc(item.name || "Sin nombre")+'</option>').join("");
+  host.innerHTML = '<div class="recipe-items-heading"><strong>Insumos de la receta</strong><button type="button" class="small secondary" id="add-recipe-item">Agregar insumo</button></div>' +
+    '<div id="recipe-items-list">' + related.map(item => recipeItemMarkup(item, options)).join("") + '</div>' +
+    (ingredients.length ? '<p class="muted">Indicá la cantidad utilizada y la unidad correspondiente para cada insumo.</p>' : '<p class="muted">Primero tenés que crear al menos un insumo.</p>');
+  host.hidden = false;
+}
+function recipeItemMarkup(item, options) {
+  const selected = item.ingredient_sync_id != null ? String(item.ingredient_sync_id) : "snapshot:"+item.ingredient_id;
+  const select = options.replace('value="'+esc(selected)+'"', 'value="'+esc(selected)+'" selected');
+  return '<div class="recipe-item-row" data-sync-id="'+esc(item.sync_id || "")+'"><label>Insumo<select class="recipe-item-ingredient" required>'+select+'</select></label><label>Cantidad<input class="recipe-item-qty" type="number" min="0.000001" step="any" value="'+esc(item.qty ?? "")+'" required></label><label>Unidad<input class="recipe-item-unit" type="text" value="'+esc(item.unit || "")+'" required></label><button type="button" class="small secondary remove-recipe-item" aria-label="Quitar insumo">Quitar</button></div>';
+}
 
 function openEditor(kind, row) {
   const ingredient = kind === "ingredient";
@@ -36,6 +60,8 @@ function openEditor(kind, row) {
   $("editor-form").dataset.kind = kind;
   $("editor-form").dataset.syncId = row?.sync_id || "";
   $("editor-form").dataset.original = row ? JSON.stringify(row) : "";
+  renderRecipeItems(ingredient ? null : row);
+  $("recipe-items-editor").hidden = ingredient;
   $("editor-error").textContent = "";
   $("editor-dialog").showModal();
 }
@@ -55,6 +81,20 @@ async function save(event) {
   const table = ingredient ? "ingredients" : "recipes";
   const syncId = form.dataset.syncId || uuid();
   const now = new Date().toISOString();
+  const desiredItems = ingredient ? [] : [...$("recipe-items-list").querySelectorAll(".recipe-item-row")].map(el => ({
+    syncId: el.dataset.syncId || uuid(),
+    ingredientValue: el.querySelector(".recipe-item-ingredient").value,
+    qty: number(el.querySelector(".recipe-item-qty").value),
+    unit: el.querySelector(".recipe-item-unit").value.trim()
+  }));
+  if (!ingredient && desiredItems.some(x => !x.ingredientValue || !(x.qty > 0) || !Number.isFinite(x.qty) || !x.unit)) {
+    $("editor-error").textContent = "Completá el insumo, una cantidad mayor que cero y la unidad en cada fila.";
+    return;
+  }
+  if (!ingredient && new Set(desiredItems.map(x=>x.ingredientValue)).size !== desiredItems.length) {
+    $("editor-error").textContent = "No repitas el mismo insumo. Sumá las cantidades en una sola fila.";
+    return;
+  }
   const displayed = window.__appCostosRows?.[table] || [];
   if (displayed.some(r => r.name?.trim().toLocaleLowerCase("es-AR") === values.name.trim().toLocaleLowerCase("es-AR") && r.sync_id !== syncId)) {
     $("editor-error").textContent = "Ya existe un registro con ese nombre.";
@@ -76,12 +116,35 @@ async function save(event) {
     const uid = auth.currentUser.uid;
     const mainRef = doc(db,"users",uid,"records",table+"__"+syncId);
     const historyRef = history ? doc(db,"users",uid,"records",history.table+"__"+history.syncId) : null;
+    const currentItems = ingredient ? [] : (window.__appCostosRows?.recipe_items || []).filter(x => x.recipe_sync_id != null && String(x.recipe_sync_id) === String(syncId));
+    const desiredIds = new Set(desiredItems.map(x=>x.syncId));
+    const itemWrites = [];
+    for (const item of desiredItems) {
+      const ingredientRow = (window.__appCostosRows?.ingredients || []).find(x => x.sync_id != null
+        ? String(x.sync_id) === item.ingredientValue
+        : "snapshot:"+x.id === item.ingredientValue);
+      if (!ingredientRow?.sync_id) throw new Error("El insumo seleccionado no tiene un identificador sincronizado. Actualizá los datos e intentá nuevamente.");
+      itemWrites.push({syncId:item.syncId,payload:{recipe_sync_id:syncId,ingredient_sync_id:ingredientRow.sync_id,qty:item.qty,unit:item.unit},existing:currentItems.find(x=>x.sync_id===item.syncId)||null,deleted:false});
+    }
+    for (const item of currentItems) if (!desiredIds.has(item.sync_id)) itemWrites.push({syncId:item.sync_id,payload:item,existing:item,deleted:true});
+    const itemRefs = itemWrites.map(item=>({item,ref:doc(db,"users",uid,"records","recipe_items__"+item.syncId)}));
     await runTransaction(db, async tx => {
       const current = await tx.get(mainRef);
+      const relatedSnapshots = [];
+      for (const entry of itemRefs) relatedSnapshots.push(await tx.get(entry.ref));
       const version = current.exists() ? Number(current.data().version || 0) : 0;
       if (original && version !== Number(original._version || 0)) throw new Error("Este registro cambió desde que lo abriste. Cerrá el formulario, actualizá los datos y volvé a editarlo.");
+      for (let i=0;i<itemRefs.length;i++) {
+        const {item,ref}=itemRefs[i], snapshot=relatedSnapshots[i];
+        const currentVersion=snapshot.exists()?Number(snapshot.data().version||0):0;
+        if (item.existing && currentVersion !== Number(item.existing._version||0)) throw new Error("La lista de ingredientes cambió desde que abriste la receta. Actualizá los datos y volvé a editarla.");
+      }
       tx.set(mainRef,{table,syncId,version:version+1,deleted:false,payload,updatedAt:new Date()});
       if (historyRef) tx.set(historyRef,{table:history.table,syncId:history.syncId,version:1,deleted:false,payload:history.payload,updatedAt:new Date()});
+      for (let i=0;i<itemRefs.length;i++) {
+        const {item,ref}=itemRefs[i], snapshot=relatedSnapshots[i];
+        tx.set(ref,{table:"recipe_items",syncId:item.syncId,version:(snapshot.exists()?Number(snapshot.data().version||0):0)+1,deleted:item.deleted,payload:item.payload,updatedAt:new Date()});
+      }
     });
     $("editor-dialog").close();
     $("status-message").textContent = "Cambios guardados en Firestore. Android los recibirá en su próxima sincronización.";
@@ -100,6 +163,20 @@ export function initWebEditor(firebaseAuth, firestore) {
   $("new-recipe-button").addEventListener("click",()=>openEditor("recipe",null));
   $("editor-form").addEventListener("submit",save);
   $("editor-cancel").addEventListener("click",()=>$("editor-dialog").close());
+  $("editor-dialog").addEventListener("click",event=>{
+    if(event.target.id==="add-recipe-item") {
+      const ingredients=window.__appCostosRows?.ingredients||[];
+      if(!ingredients.length) return;
+      const options='<option value="">Seleccioná un insumo…</option>'+ingredients.slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"es")).map(item=>'<option value="'+esc(item.sync_id||("snapshot:"+item.id))+'">'+esc(item.name||"Sin nombre")+'</option>').join("");
+      $("recipe-items-list").insertAdjacentHTML("beforeend",recipeItemMarkup({qty:"",unit:""},options));
+    }
+    if(event.target.classList.contains("remove-recipe-item")) event.target.closest(".recipe-item-row").remove();
+  });
+  $("editor-dialog").addEventListener("change",event=>{
+    if(!event.target.classList.contains("recipe-item-ingredient")) return;
+    const selected=(window.__appCostosRows?.ingredients||[]).find(x=>(x.sync_id||("snapshot:"+x.id))===event.target.value);
+    if(selected) event.target.closest(".recipe-item-row").querySelector(".recipe-item-unit").value=selected.unit||"";
+  });
   document.addEventListener("click",event=>{
     const button=event.target.closest("[data-edit]");
     if (!button) return;
