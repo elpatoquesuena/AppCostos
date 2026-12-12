@@ -233,9 +233,10 @@ async function importBackupFile(file) {
       const id=item.table+"__"+item.syncId, previous=oldById.get(id);
       writes.push({ref:doc(db,"users",uid,"records",id),data:{table:item.table,syncId:item.syncId,version:Number(previous?.version||0)+1,deleted:false,payload:item.payload,updatedAt:new Date()}});
     }
-    for(let i=0;i<writes.length;i+=400) {
+    if(writes.length>450) throw new Error("Este respaldo requiere más de 450 operaciones de Firestore. Para evitar una importación parcial, no se modificó ningún dato. Dividí el respaldo o reducí el historial antes de volver a intentarlo.");
+    if(writes.length) {
       const batch=writeBatch(db);
-      for(const w of writes.slice(i,i+400)) batch.set(w.ref,w.data);
+      for(const w of writes) batch.set(w.ref,w.data);
       await batch.commit();
     }
     await setDoc(doc(db,"users",uid,"appData","current"),{formatVersion:1,updatedAt:serverTimestamp(),tables});
