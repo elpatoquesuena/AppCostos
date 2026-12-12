@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#17365d">
-  <title>AppCostos · Vista web de auditoría</title>
+  <title>AppCostos</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <main class="shell">
     <header class="topbar">
       <div class="brand-mark">AC</div>
-      <div><h1>AppCostos</h1><p>Panel web · sincronización con Android</p></div>
-      <span class="readonly-pill">EDICIÓN CONTROLADA</span>
+      <div class="brand-copy"><h1>AppCostos</h1><p>Gestión de insumos y recetas</p></div>
+      <div class="account-actions"><span id="account-label"></span><button id="logout-button" class="secondary">Cerrar sesión</button></div>
     </header>
 
     <section id="login-panel" class="panel login-panel">
@@ -29,42 +29,108 @@
     </section>
 
     <section id="app-panel" hidden>
-      <div class="welcome-row">
-        <div><h2>Resumen de datos</h2><p id="account-label"></p></div>
-        <button id="logout-button" class="secondary">Cerrar sesión</button>
-      </div>
+      <nav class="main-nav" aria-label="Secciones principales">
+        <button class="nav-tab active" data-tab="home" aria-current="page">Inicio</button>
+        <button class="nav-tab" data-tab="ingredients">Insumos</button>
+        <button class="nav-tab" data-tab="recipes">Recetas</button>
+        <button class="nav-tab" data-tab="budget">Presupuesto</button>
+        <button class="nav-tab" data-tab="settings">Parámetros</button>
+      </nav>
       <div id="status-message" class="notice">Consultando datos de Firebase…</div>
-      <div class="stats-grid">
-        <article class="stat-card"><span>Insumos visibles</span><strong id="count-ingredients">—</strong></article>
-        <article class="stat-card"><span>Recetas visibles</span><strong id="count-recipes">—</strong></article>
-        <article class="stat-card"><span>Registros individuales</span><strong id="count-records">—</strong></article>
-      </div>
-      <section class="panel">
-        <div class="section-heading"><div><h3>Auditoría de Firestore</h3><p>Compara la referencia histórica de la copia manual con los registros individuales vigentes. Las diferencias no implican por sí solas pérdida de datos.</p><p id="backup-updated-label" class="muted">Última copia manual: —</p></div><div class="audit-actions"><button id="refresh-button" class="secondary">Actualizar datos</button><button id="export-backup-button" class="secondary">Exportar respaldo</button><button id="import-backup-button" class="secondary">Importar respaldo</button><input id="import-backup-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden><button id="backup-button">Actualizar copia de respaldo</button></div></div>
-        <div id="audit-table-wrap" class="table-wrap"></div>
-      </section>
-      <section class="panel">
-        <div class="section-heading"><div><h3>Insumos</h3><p>Crear y editar insumos. Los cambios de precio generan historial automáticamente.</p></div><button id="new-ingredient-button">Nuevo insumo</button><input id="ingredient-filter" class="filter" type="search" placeholder="Buscar insumo…"></div>
-        <div class="table-wrap"><table><thead><tr><th>Insumo</th><th>Presentación</th><th>Precio de presentación</th><th>Última actualización</th><th>Acciones</th></tr></thead><tbody id="ingredients-body"></tbody></table></div>
-      </section>
-      <section class="panel">
-        <div class="section-heading"><div><h3>Recetas</h3><p>Crear y editar datos generales y precio de venta.</p></div><button id="new-recipe-button">Nueva receta</button><input id="recipe-filter" class="filter" type="search" placeholder="Buscar receta…"></div>
-        <div class="table-wrap"><table><thead><tr><th>Receta</th><th>Rendimiento</th><th>Precio de venta</th><th>Última actualización</th><th>Acciones</th></tr></thead><tbody id="recipes-body"></tbody></table></div>
-      </section>
-      <section class="panel" id="budget-panel">
-        <div class="section-heading"><div><h3>Presupuesto</h3><p>Calculá el costo y el precio sugerido de una receta según la cantidad de porciones que necesitás.</p></div></div>
-        <div class="budget-controls">
-          <label>Receta
-            <select id="budget-recipe"><option value="">Seleccioná una receta…</option></select>
-          </label>
-          <label>Porciones necesarias
-            <input id="budget-portions" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Ej. 12">
-          </label>
+
+      <section class="tab-page active" id="tab-home">
+        <div class="welcome-row"><div><h2>Costeá mejor. Decidí con datos.</h2><p>Controlá los precios de tus insumos y calculá el costo de tus recetas.</p></div></div>
+        <div id="hourly-alert" class="notice warning" hidden></div>
+        <div class="stats-grid">
+          <button class="stat-card stat-link" data-go="ingredients"><span>Insumos registrados</span><strong id="count-ingredients">—</strong><small>Ver insumos →</small></button>
+          <button class="stat-card stat-link" data-go="recipes"><span>Recetas registradas</span><strong id="count-recipes">—</strong><small>Ver recetas →</small></button>
+          <button class="stat-card stat-link" data-go="budget"><span>Presupuesto</span><strong class="stat-icon">↗</strong><small>Calcular costos →</small></button>
         </div>
-        <div id="budget-result" class="budget-result muted">Seleccioná una receta para consultar sus costos.</div>
+        <section class="panel home-actions">
+          <h3>Accesos rápidos</h3>
+          <div class="quick-actions">
+            <button data-go="ingredients">＋ Nuevo insumo</button>
+            <button data-go="recipes">＋ Nueva receta</button>
+            <button class="secondary" data-go="budget">Calcular presupuesto</button>
+          </div>
+        </section>
+        <p class="footnote">Los datos se guardan en tu cuenta y se comparten con los dispositivos vinculados mediante la sincronización de AppCostos.</p>
       </section>
-      <p class="footnote">Los cambios se guardan como documentos versionados en users/{uid}/records, respetando el esquema de sincronización de Android. En esta primera etapa se habilitan insumos, recetas y sus historiales automáticos de precios. La asociación de insumos a recetas ya está habilitada. La edición directa de historiales y los parámetros permanecen en modo lectura.</p>
-      <dialog id="editor-dialog" class="editor-dialog"><form id="editor-form"><h3 id="editor-title">Editar</h3><div id="editor-fields" class="editor-fields"></div><section id="recipe-items-editor" class="recipe-items-editor" hidden></section><p id="editor-error" class="error" role="alert"></p><div class="dialog-actions"><button type="button" id="editor-cancel" class="secondary">Cancelar</button><button type="submit">Guardar cambios</button></div></form></dialog>
+
+      <section class="tab-page" id="tab-ingredients">
+        <div class="section-heading">
+          <div><h2>Insumos</h2><p>Registrá presentaciones, actualizá precios y consultá su historial.</p></div>
+          <button id="new-ingredient-button">Nuevo insumo</button>
+        </div>
+        <input id="ingredient-filter" class="filter" type="search" placeholder="Buscar insumo…" aria-label="Buscar insumo">
+        <div class="table-wrap"><table><thead><tr><th>Insumo</th><th>Presentación</th><th>Precio</th><th>Actualización</th><th>Acciones</th></tr></thead><tbody id="ingredients-body"></tbody></table></div>
+      </section>
+
+      <section class="tab-page" id="tab-recipes">
+        <div class="section-heading">
+          <div><h2>Recetas</h2><p>Administrá rendimientos, ingredientes, costos y precios de venta.</p></div>
+          <button id="new-recipe-button">Nueva receta</button>
+        </div>
+        <input id="recipe-filter" class="filter" type="search" placeholder="Buscar receta…" aria-label="Buscar receta">
+        <div class="table-wrap"><table><thead><tr><th>Receta</th><th>Rendimiento</th><th>Costo por presentación</th><th>Precio de venta</th><th>Acciones</th></tr></thead><tbody id="recipes-body"></tbody></table></div>
+      </section>
+
+      <section class="tab-page" id="tab-budget">
+        <div class="section-heading"><div><h2>Presupuesto</h2><p>Consultá el costo de una receta y calculá el precio sugerido para la cantidad de porciones que necesitás.</p></div></div>
+        <div class="budget-controls">
+          <label>Buscar receta<input id="budget-search" type="search" placeholder="Escribí el nombre de una receta…"></label>
+          <label>Porciones necesarias<input id="budget-portions" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Ej. 12"></label>
+        </div>
+        <div id="budget-matches" class="budget-matches"></div>
+        <div id="budget-result" class="budget-result muted">Buscá y seleccioná una receta para consultar sus costos.</div>
+      </section>
+
+      <section class="tab-page" id="tab-settings">
+        <div class="section-heading"><div><h2>Parámetros</h2><p>Configurá los valores que se utilizan para estimar costos y precios sugeridos.</p></div></div>
+        <section class="panel">
+          <h3>Costos y márgenes</h3>
+          <form id="parameters-form" class="parameters-form">
+            <label>Valor de la hora de trabajo ($)<input id="hourly-rate" type="number" min="0" step="any" required></label>
+            <label>Margen ideal (%)<input id="ideal-margin" type="number" min="0" max="99.99" step="any" required></label>
+            <p id="hourly-updated" class="muted"></p>
+            <div><button type="submit">Guardar parámetros</button></div>
+          </form>
+        </section>
+        <section class="panel">
+          <h3>Sincronización</h3>
+          <p>La web consulta los registros individuales de Firestore y recibe sus cambios en tiempo real. Los cambios realizados acá se guardan con el mismo formato versionado que utiliza Android.</p>
+          <p id="sync-summary" class="muted">Estado: consultando…</p>
+          <button id="refresh-button" class="secondary">Actualizar datos</button>
+        </section>
+        <section class="panel">
+          <div class="section-heading"><div><h3>Copias de seguridad</h3><p>Exportá o importá toda la información en un Excel con una hoja por tabla.</p><p id="backup-updated-label" class="muted">Última copia manual: —</p></div></div>
+          <div class="audit-actions">
+            <button id="export-backup-button" class="secondary">Exportar Excel</button>
+            <button id="import-backup-button" class="secondary">Importar Excel</button>
+            <input id="import-backup-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+            <button id="backup-button">Actualizar copia de respaldo</button>
+          </div>
+        </section>
+        <section class="panel">
+          <h3>Diagnóstico de datos</h3>
+          <p>Compara la copia manual con los registros individuales vigentes. Una diferencia de cantidades no implica por sí sola pérdida de datos.</p>
+          <div class="stats-grid compact-stats"><article class="stat-card"><span>Registros individuales</span><strong id="count-records">—</strong></article></div>
+          <div id="audit-table-wrap" class="table-wrap"></div>
+        </section>
+      </section>
+
+      <dialog id="detail-dialog" class="editor-dialog detail-dialog">
+        <div class="dialog-content"><h3 id="detail-title"></h3><div id="detail-content"></div><div class="dialog-actions"><button type="button" id="detail-close" class="secondary">Cerrar</button></div></div>
+      </dialog>
+      <dialog id="editor-dialog" class="editor-dialog">
+        <form id="editor-form">
+          <h3 id="editor-title">Editar</h3>
+          <div id="editor-fields" class="editor-fields"></div>
+          <section id="recipe-items-editor" class="recipe-items-editor" hidden></section>
+          <p id="editor-error" class="error" role="alert"></p>
+          <div class="dialog-actions"><button type="button" id="editor-cancel" class="secondary">Cancelar</button><button type="submit">Guardar cambios</button></div>
+        </form>
+      </dialog>
     </section>
     <p id="global-error" class="error" role="alert"></p>
   </main>
