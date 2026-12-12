@@ -51,6 +51,18 @@
         <div class="section-heading"><div><h3>Recetas</h3><p>Crear y editar datos generales y precio de venta.</p></div><button id="new-recipe-button">Nueva receta</button><input id="recipe-filter" class="filter" type="search" placeholder="Buscar receta…"></div>
         <div class="table-wrap"><table><thead><tr><th>Receta</th><th>Rendimiento</th><th>Precio de venta</th><th>Última actualización</th><th>Acciones</th></tr></thead><tbody id="recipes-body"></tbody></table></div>
       </section>
+      <section class="panel" id="budget-panel">
+        <div class="section-heading"><div><h3>Presupuesto</h3><p>Calculá el costo y el precio sugerido de una receta según la cantidad de porciones que necesitás.</p></div></div>
+        <div class="budget-controls">
+          <label>Receta
+            <select id="budget-recipe"><option value="">Seleccioná una receta…</option></select>
+          </label>
+          <label>Porciones necesarias
+            <input id="budget-portions" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Ej. 12">
+          </label>
+        </div>
+        <div id="budget-result" class="budget-result muted">Seleccioná una receta para consultar sus costos.</div>
+      </section>
       <p class="footnote">Los cambios se guardan como documentos versionados en users/{uid}/records, respetando el esquema de sincronización de Android. En esta primera etapa se habilitan insumos, recetas y sus historiales automáticos de precios. Las relaciones de ingredientes dentro de recetas, la edición directa de historiales y los parámetros permanecen en modo lectura mientras se valida esta etapa.</p>
       <dialog id="editor-dialog" class="editor-dialog"><form id="editor-form"><h3 id="editor-title">Editar</h3><div id="editor-fields" class="editor-fields"></div><p id="editor-error" class="error" role="alert"></p><div class="dialog-actions"><button type="button" id="editor-cancel" class="secondary">Cancelar</button><button type="submit">Guardar cambios</button></div></form></dialog>
     </section>
