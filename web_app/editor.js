@@ -38,10 +38,15 @@ function recipeItemMarkup(item, options) {
 
 function openEditor(kind, row) {
   const ingredient = kind === "ingredient";
+  const packaging = kind === "packaging";
+  const recipe = kind === "recipe";
   const fields = ingredient ? [
     ["name","Nombre",row?.name || "","text"],["description","Descripción",row?.description || "","text"],
     ["qty","Cantidad de presentación",row?.qty ?? "","number"],["unit","Unidad",row?.unit || "kg","unit"],
     ["price","Precio de presentación",row?.price ?? "","number"]
+  ] : packaging ? [
+    ["name","Nombre",row?.name || "","text"],["description","Descripción",row?.description || "","text"],
+    ["price","Precio por unidad",row?.price ?? 0,"number"]
   ] : [
     ["name","Nombre",row?.name || "","text"],["description","Descripción",row?.description || "","text"],
     ["minutes","Tiempo de elaboración (min)",row?.minutes ?? 0,"number"],["yield_qty","Cantidad de rendimiento",row?.yield_qty ?? 1,"number"],
@@ -49,7 +54,7 @@ function openEditor(kind, row) {
     ["sale_unit","Unidad de venta",row?.sale_unit || "unidad","text"],["portions_per_presentation","Porciones por presentación",row?.portions_per_presentation ?? 1,"number"],
     ["sale_price","Precio de venta",row?.sale_price ?? 0,"number"]
   ];
-  $("editor-title").textContent = row ? (ingredient ? "Editar insumo" : "Editar receta") : (ingredient ? "Nuevo insumo" : "Nueva receta");
+  $("editor-title").textContent = row ? (ingredient ? "Editar insumo" : packaging ? "Editar descartable o packaging" : "Editar receta") : (ingredient ? "Nuevo insumo" : packaging ? "Nuevo descartable o packaging" : "Nueva receta");
   $("editor-fields").innerHTML = fields.map(([name,label,value,type]) => {
     if (type === "unit") {
       const units = ["g","kg","l","ml","cc","unidad"];
@@ -60,8 +65,8 @@ function openEditor(kind, row) {
   $("editor-form").dataset.kind = kind;
   $("editor-form").dataset.syncId = row?.sync_id || "";
   $("editor-form").dataset.original = row ? JSON.stringify(row) : "";
-  renderRecipeItems(ingredient ? null : row);
-  $("recipe-items-editor").hidden = ingredient;
+  if (recipe) renderRecipeItems(row);
+  $("recipe-items-editor").hidden = !recipe;
   $("editor-error").textContent = "";
   $("editor-dialog").showModal();
 }
@@ -70,28 +75,30 @@ async function save(event) {
   const form = event.currentTarget;
   const kind = form.dataset.kind;
   const ingredient = kind === "ingredient";
+  const packaging = kind === "packaging";
+  const recipe = kind === "recipe";
   const original = form.dataset.original ? JSON.parse(form.dataset.original) : null;
   const values = Object.fromEntries(new FormData(form).entries());
-  const numeric = ingredient ? ["qty","price"] : ["minutes","yield_qty","sale_qty","portions_per_presentation","sale_price"];
+  const numeric = ingredient ? ["qty","price"] : packaging ? ["price"] : ["minutes","yield_qty","sale_qty","portions_per_presentation","sale_price"];
   for (const key of numeric) values[key] = number(values[key]);
   if (!values.name.trim() || numeric.some(k => !Number.isFinite(values[k]) || values[k] < 0) || (ingredient && values.qty <= 0)) {
     $("editor-error").textContent = "Completá el nombre y verificá que los valores numéricos sean válidos. La cantidad del envase debe ser mayor que cero.";
     return;
   }
-  const table = ingredient ? "ingredients" : "recipes";
+  const table = ingredient ? "ingredients" : packaging ? "packaging" : "recipes";
   const syncId = form.dataset.syncId || uuid();
   const now = new Date().toISOString();
-  const desiredItems = ingredient ? [] : [...$("recipe-items-list").querySelectorAll(".recipe-item-row")].map(el => ({
+  const desiredItems = !recipe ? [] : [...$("recipe-items-list").querySelectorAll(".recipe-item-row")].map(el => ({
     syncId: el.dataset.syncId || uuid(),
     ingredientValue: el.querySelector(".recipe-item-ingredient").value,
     qty: number(el.querySelector(".recipe-item-qty").value),
     unit: el.querySelector(".recipe-item-unit").value.trim()
   }));
-  if (!ingredient && desiredItems.some(x => !x.ingredientValue || !(x.qty > 0) || !Number.isFinite(x.qty) || !x.unit)) {
+  if (recipe && desiredItems.some(x => !x.ingredientValue || !(x.qty > 0) || !Number.isFinite(x.qty) || !x.unit)) {
     $("editor-error").textContent = "Completá el insumo, una cantidad mayor que cero y la unidad en cada fila.";
     return;
   }
-  if (!ingredient && new Set(desiredItems.map(x=>x.ingredientValue)).size !== desiredItems.length) {
+  if (recipe && new Set(desiredItems.map(x=>x.ingredientValue)).size !== desiredItems.length) {
     $("editor-error").textContent = "No repitas el mismo insumo. Sumá las cantidades en una sola fila.";
     return;
   }
@@ -105,6 +112,8 @@ async function save(event) {
     payload = {name:values.name.trim(),description:values.description.trim(),qty:values.qty,unit:values.unit,price:values.price,updated:now};
     const changed = !original || basePrice(Number(original.price),Number(original.qty),original.unit) !== basePrice(values.price,values.qty,values.unit);
     if (changed) history = {table:"ingredient_prices",syncId:uuid(),payload:{ingredient_sync_id:syncId,price:basePrice(values.price,values.qty,values.unit),date:now}};
+  } else if (packaging) {
+    payload = {name:values.name.trim(),description:values.description.trim(),price:values.price,unit:"unidad",updated:now};
   } else {
     payload = {name:values.name.trim(),description:values.description.trim(),minutes:values.minutes,yield_qty:values.yield_qty,yield_unit:values.yield_unit.trim(),sale_qty:values.sale_qty,sale_unit:values.sale_unit.trim(),portions_per_presentation:values.portions_per_presentation,sale_price:values.sale_price,updated:now,sale_updated:original?.sale_updated || now};
     if (!original || Number(original.sale_price) !== values.sale_price) {
@@ -116,7 +125,7 @@ async function save(event) {
     const uid = auth.currentUser.uid;
     const mainRef = doc(db,"users",uid,"records",table+"__"+syncId);
     const historyRef = history ? doc(db,"users",uid,"records",history.table+"__"+history.syncId) : null;
-    const currentItems = ingredient ? [] : (window.__appCostosRows?.recipe_items || []).filter(x => x.recipe_sync_id != null && String(x.recipe_sync_id) === String(syncId));
+    const currentItems = recipe ? (window.__appCostosRows?.recipe_items || []).filter(x => x.recipe_sync_id != null && String(x.recipe_sync_id) === String(syncId)) : [];
     const desiredIds = new Set(desiredItems.map(x=>x.syncId));
     const itemWrites = [];
     for (const item of desiredItems) {
@@ -161,6 +170,7 @@ export function initWebEditor(firebaseAuth, firestore) {
   $("editor-dialog").dataset.initialized = "1";
   $("new-ingredient-button").addEventListener("click",()=>openEditor("ingredient",null));
   $("new-recipe-button").addEventListener("click",()=>openEditor("recipe",null));
+  $("new-packaging-button").addEventListener("click",()=>openEditor("packaging",null));
   $("editor-form").addEventListener("submit",save);
   $("editor-cancel").addEventListener("click",()=>$("editor-dialog").close());
   $("editor-dialog").addEventListener("click",event=>{
@@ -181,7 +191,7 @@ export function initWebEditor(firebaseAuth, firestore) {
     const button=event.target.closest("[data-edit]");
     if (!button) return;
     const kind=button.dataset.edit;
-    const table=kind==="ingredient"?"ingredients":"recipes";
+    const table=kind==="ingredient"?"ingredients":kind==="packaging"?"packaging":"recipes";
     const row=(window.__appCostosRows?.[table] || []).find(r=>r.sync_id===button.dataset.syncId);
     if(row) openEditor(kind,row);
   });
