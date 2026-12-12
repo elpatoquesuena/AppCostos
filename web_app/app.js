@@ -410,7 +410,8 @@ function budgetUnit(raw) {
   return {dimension:"other:"+u,factor:1};
 }
 let selectedBudgetRecipeId = "";
-let budgetPackagingSelections = [];\nlet selectedBudgetPackagingId = "";
+let budgetPackagingSelections = [];
+let selectedBudgetPackagingId = "";
 function renderBudgetPackaging() {
   const rows=currentTables().packaging||[];
   const search=$("budget-packaging-search"), matches=$("budget-packaging-matches"), host=$("budget-packaging-list");
@@ -484,7 +485,10 @@ function renderHomeAndParameters() {
   const value=key=>settings.find(x=>x.key===key)?.value;
   const rate=Number(value("hourly_rate")??0), margin=Number(value("ideal_margin")??60);
   if(document.activeElement!==$("hourly-rate")) $("hourly-rate").value=String(rate);
-  if(document.activeElement!==$("ideal-margin")) $("ideal-margin").value=String(margin);\n  const decimals=Number(value("price_rounding_decimals")??0), mode=String(value("price_rounding_mode")??"symmetric");\n  if(document.activeElement!==$("price-rounding-decimals")) $("price-rounding-decimals").value=String(decimals);\n  if(document.activeElement!==$("price-rounding-mode")) $("price-rounding-mode").value=mode;
+  if(document.activeElement!==$("ideal-margin")) $("ideal-margin").value=String(margin);
+  const decimals=Number(value("price_rounding_decimals")??0), mode=String(value("price_rounding_mode")??"symmetric");
+  if(document.activeElement!==$("price-rounding-decimals")) $("price-rounding-decimals").value=String(decimals);
+  if(document.activeElement!==$("price-rounding-mode")) $("price-rounding-mode").value=mode;
   const updated=value("hourly_rate_updated");
   $("hourly-updated").textContent=updated?"Última actualización del valor hora: "+dateText(updated):"Todavía no se registró una actualización del valor hora.";
   const alert=$("hourly-alert");
@@ -496,8 +500,8 @@ function renderHomeAndParameters() {
 }
 async function saveParameters(event) {
   event.preventDefault();
-  const rate=Number($("hourly-rate").value), margin=Number($("ideal-margin").value);
-  if(!Number.isFinite(rate)||rate<0||!Number.isFinite(margin)||margin<0||margin>=100){setStatus("Revisá los parámetros: el valor hora no puede ser negativo y el margen debe estar entre 0% y menos de 100%.","warning");return;}
+  const rate=Number($("hourly-rate").value), margin=Number($("ideal-margin").value), decimals=Number($("price-rounding-decimals").value), mode=$("price-rounding-mode").value;
+  if(!Number.isFinite(rate)||rate<0||!Number.isFinite(margin)||margin<0||margin>=100||!Number.isSafeInteger(decimals)||Math.abs(decimals)>12||!["up","down","symmetric"].includes(mode)){setStatus("Revisá los parámetros: valor hora, margen y redondeo deben tener valores válidos. El redondeo admite entre -12 y 12 posiciones decimales.","warning");return;}
   const uid=auth.currentUser.uid, now=new Date().toISOString();
   const entries=[["hourly_rate",String(rate)],["ideal_margin",String(margin)],["price_rounding_decimals",String(decimals)],["price_rounding_mode",mode]];
   const previous=(currentTables().settings||[]).find(x=>x.key==="hourly_rate");
@@ -623,7 +627,8 @@ $("backup-button").addEventListener("click", () => {
 });
 $("ingredient-filter").addEventListener("input", renderIngredients);
 $("packaging-filter").addEventListener("input",renderPackaging);
-$("budget-packaging-add").addEventListener("click",()=>{const id=$("budget-packaging-select").value;if(!id)return;const qty=Number($("budget-packaging-qty").value||1);if(!Number.isInteger(qty)||qty<1){setStatus("La cantidad de descartables debe ser un número entero mayor que cero.","warning");return;}const existing=budgetPackagingSelections.find(x=>x.syncId===id);if(existing)existing.qty=Number(existing.qty)+qty;else budgetPackagingSelections.push({syncId:id,qty});$("budget-packaging-qty").value="1";renderBudget();});
+$("budget-packaging-add").addEventListener("click",()=>{const id=selectedBudgetPackagingId;if(!id){setStatus("Buscá y seleccioná un descartable antes de agregarlo.","warning");return;}const qty=Number($("budget-packaging-qty").value||1);if(!Number.isInteger(qty)||qty<1){setStatus("La cantidad de descartables debe ser un número entero mayor que cero.","warning");return;}const existing=budgetPackagingSelections.find(x=>x.syncId===id);if(existing)existing.qty=Number(existing.qty)+qty;else budgetPackagingSelections.push({syncId:id,qty});selectedBudgetPackagingId="";$("budget-packaging-search").value="";$("budget-packaging-qty").value="1";renderBudget();});
+$("budget-packaging-search").addEventListener("input",()=>{selectedBudgetPackagingId="";renderBudget();});
 $("budget-packaging-list").addEventListener("change",event=>{const index=event.target.dataset.packagingQty;if(index===undefined)return;const qty=Number(event.target.value);if(Number.isInteger(qty)&&qty>=1){budgetPackagingSelections[Number(index)].qty=qty;renderBudget();}else{setStatus("La cantidad de descartables debe ser un número entero mayor que cero.","warning");}});
 $("budget-packaging-list").addEventListener("click",event=>{const index=event.target.dataset.packagingRemove;if(index===undefined)return;budgetPackagingSelections.splice(Number(index),1);renderBudget();});
 $("recipe-filter").addEventListener("input", renderRecipes);
