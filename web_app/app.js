@@ -417,9 +417,8 @@ function renderBudgetPackaging() {
   const search=$("budget-packaging-search"), matches=$("budget-packaging-matches"), host=$("budget-packaging-list");
   if(!search||!matches||!host)return 0;
   const q=search.value.trim().toLocaleLowerCase("es-AR");
-  const selected=budgetPackagingSelections.map(x=>x.syncId);
-  const filtered=rows.filter(r=>String(r.name||"").toLocaleLowerCase("es-AR").includes(q))
-    .sort((x,y)=>String(x.name||"").localeCompare(String(y.name||""),"es"));
+  const filtered=q?rows.filter(r=>String(r.name||"").toLocaleLowerCase("es-AR").includes(q))
+    .sort((x,y)=>String(x.name||"").localeCompare(String(y.name||""),"es")):[];
   matches.innerHTML=filtered.length?filtered.map(r=>'<button type="button" class="budget-match '+(selectedBudgetPackagingId===String(r.sync_id||"")?'selected':'')+'" data-budget-packaging-select="'+escapeHtml(r.sync_id||"")+'">'+escapeHtml(r.name||"Sin nombre")+' — '+formatMoney(r.price)+'/u</button>').join(""):'<p class="muted">'+(q?'No se encontraron descartables.':'Escribí para buscar un descartable.')+'</p>';
   host.innerHTML=budgetPackagingSelections.map((item,index)=>{const row=rows.find(r=>String(r.sync_id)===item.syncId);if(!row)return "";return '<div class="budget-packaging-row"><span><strong>'+escapeHtml(row.name)+'</strong><small>'+formatMoney(row.price)+' por unidad</small></span><label>Cantidad<input type="number" min="1" step="1" value="'+escapeHtml(item.qty)+'" data-packaging-qty="'+index+'"></label><strong>'+formatMoney(Number(item.qty)*Number(row.price))+'</strong><button type="button" class="small secondary" data-packaging-remove="'+index+'">Quitar</button></div>';}).join("")||'<p class="muted">Todavía no agregaste descartables a este presupuesto.</p>';
   return budgetPackagingSelections.reduce((sum,item)=>{const row=rows.find(r=>String(r.sync_id)===item.syncId);return sum+(row?Number(row.price)*Number(item.qty):0);},0);
