@@ -472,7 +472,7 @@ function renderBudget() {
     else {
       const scaledIngredientCost=presentationIngredientCost*portions/basePortions;
       const totalCost=scaledIngredientCost+calc.laborCost+packagingCost;
-      const valid=margin>=0&&margin<100&&Number.isSafeInteger(roundingDecimals)&&Math.abs(roundingDecimals)<=12;
+      const valid=margin>=0&&margin<100&&Number.isSafeInteger(roundingDecimals)&&Math.abs(roundingDecimals)<=12&&["up","down","symmetric"].includes(roundingMode);
       const unrounded=valid?totalCost/(1-margin/100):NaN;
       const suggested=valid?roundSuggestedPrice(unrounded,roundingDecimals,roundingMode):NaN;
       const contribution=valid?suggested-totalCost:NaN;
