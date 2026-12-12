@@ -95,7 +95,7 @@
         <section class="panel budget-packaging-panel">
           <h3>Descartables y packaging</h3>
           <p class="muted">Agregá los elementos que necesites y definí las cantidades para este presupuesto. No se escalan automáticamente con las porciones.</p>
-          <div class="budget-packaging-controls"><label>Elemento<select id="budget-packaging-select"><option value="">Seleccioná un descartable…</option></select></label><label>Cantidad<input id="budget-packaging-qty" type="number" min="1" step="1" value="1"></label><button type="button" id="budget-packaging-add">Agregar</button></div>
+          <div class="budget-packaging-controls"><label>Buscar descartable<input id="budget-packaging-search" type="search" placeholder="Escribí para buscar…"></label><label>Cantidad<input id="budget-packaging-qty" type="number" min="1" step="1" value="1"></label><button type="button" id="budget-packaging-add">Agregar</button></div><div id="budget-packaging-matches" class="budget-packaging-matches"></div>
           <div id="budget-packaging-list" class="budget-packaging-list"></div>
         </section>
         <div id="budget-result" class="budget-result muted">Buscá y seleccioná una receta para consultar sus costos.</div>
@@ -108,6 +108,9 @@
           <form id="parameters-form" class="parameters-form">
             <label>Valor de la hora de trabajo ($)<input id="hourly-rate" type="number" min="0" step="any" required></label>
             <label>Margen ideal (%)<input id="ideal-margin" type="number" min="0" max="99.99" step="any" required></label>
+            <label>Cantidad de decimales para redondear el precio<input id="price-rounding-decimals" type="number" step="1" value="0" required></label>
+            <label>Tipo de redondeo<select id="price-rounding-mode"><option value="up">Hacia arriba</option><option value="down">Hacia abajo</option><option value="symmetric">Simétrico</option></select></label>
+            <p class="muted">Usá valores negativos para redondear a decenas, centenas, etc. El redondeo simétrico redondea al entero más cercano.</p>
             <p id="hourly-updated" class="muted"></p>
             <div><button type="submit">Guardar parámetros</button></div>
           </form>
