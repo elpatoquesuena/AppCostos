@@ -45,7 +45,7 @@ function formatMoney(value) {
   const n = Number(value);
   return Number.isFinite(n) ? new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 }).format(n) : "—";
 }
-function dateText(value) {
+function formatSuggestedMoney(value,decimals) {\n  const digits=Math.max(0,Math.min(12,Number(decimals)||0));\n  const n=Number(value);\n  return Number.isFinite(n)?new Intl.NumberFormat("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:digits,maximumFractionDigits:digits}).format(n):"—";\n}\nfunction dateText(value) {
   if (!value) return "—";
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? String(value) : new Intl.DateTimeFormat("es-AR").format(d);
@@ -471,7 +471,7 @@ function renderBudget() {
       const unrounded=valid?totalCost/(1-margin/100):NaN;
       const suggested=valid?roundSuggestedPrice(unrounded,roundingDecimals,roundingMode):NaN;
       const contribution=valid?suggested-totalCost:NaN;
-      html+='<div class="budget-total"><span>Desglose del presupuesto para '+formatNumber(portions)+' porciones</span><div class="budget-breakdown"><div><span>Costo de los insumos</span><strong>'+formatMoney(scaledIngredientCost)+'</strong></div><div><span>Costo de mano de obra</span><strong>'+formatMoney(calc.laborCost)+'</strong></div><div><span>Costo de descartables y packaging</span><strong>'+formatMoney(packagingCost)+'</strong></div><div><span>Margen de contribución</span><strong>'+(valid?formatMoney(contribution):"No disponible")+'</strong></div></div><div class="budget-grand-total"><span>Costo total</span><strong>'+formatMoney(totalCost)+'</strong></div><div class="suggested-price"><span>Precio de venta sugerido</span><strong>'+(valid?formatMoney(suggested):"No disponible")+'</strong></div>'+(valid?"":'<p class="warning-text">Revisá el margen ideal y la configuración del redondeo en Parámetros.</p>')+'</div>';
+      html+='<div class="budget-total"><span>Desglose del presupuesto para '+formatNumber(portions)+' porciones</span><div class="budget-breakdown"><div><span>Costo de los insumos</span><strong>'+formatMoney(scaledIngredientCost)+'</strong></div><div><span>Costo de mano de obra</span><strong>'+formatMoney(calc.laborCost)+'</strong></div><div><span>Costo de descartables y packaging</span><strong>'+formatMoney(packagingCost)+'</strong></div><div><span>Margen de contribución</span><strong>'+(valid?formatMoney(contribution):"No disponible")+'</strong></div></div><div class="budget-grand-total"><span>Costo total</span><strong>'+formatMoney(totalCost)+'</strong></div><div class="suggested-price"><span>Precio de venta sugerido</span><strong>'+(valid?formatSuggestedMoney(suggested,roundingDecimals):"No disponible")+'</strong></div>'+(valid?"":'<p class="warning-text">Revisá el margen ideal y la configuración del redondeo en Parámetros.</p>')+'</div>';
     }
   }
   result.className="budget-result";result.innerHTML='<h3>'+escapeHtml(recipe.name)+'</h3>'+html;
