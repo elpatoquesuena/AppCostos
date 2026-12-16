@@ -461,6 +461,7 @@ function renderBudget() {
   const yi=ingredientUnitInfo(recipe.yield_unit), si=ingredientUnitInfo(recipe.sale_unit);
   if(yi.dimension!==si.dimension||!(Number(recipe.yield_qty)>0)||!(Number(recipe.sale_qty)>0)){result.className="budget-result warning";result.textContent="El rendimiento y la presentación de venta usan unidades incompatibles o cantidades inválidas.";return;}
   const basePortions=Number(recipe.portions_per_presentation)||1;
+  $("budget-portions").placeholder="Ej. "+formatNumber(basePortions);
   const presentationFactor=(Number(recipe.sale_qty)*si.factor)/(Number(recipe.yield_qty)*yi.factor);
   const presentationIngredientCost=calc.ingredientCost*presentationFactor;
   const portionsInput=$("budget-portions").value.trim();
