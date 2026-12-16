@@ -19,22 +19,30 @@ function recipeItemsFor(row) {
     : String(item.recipe_id) === String(row?.id));
 }
 function renderRecipeItems(row) {
-  const host = $("recipe-items-editor");
-  if (!host) return;
-  const ingredients = window.__appCostosRows?.ingredients || [];
-  const related = row ? recipeItemsFor(row) : [];
-  const options = '<option value="">Seleccioná un insumo…</option>' + ingredients
-    .slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"es"))
-    .map(item=>'<option value="'+esc(item.sync_id || ("snapshot:"+item.id))+'">'+esc(item.name || "Sin nombre")+'</option>').join("");
-  host.innerHTML = '<div class="recipe-items-heading"><strong>Insumos de la receta</strong><button type="button" class="small secondary" id="add-recipe-item">Agregar insumo</button></div>' +
-    '<div id="recipe-items-list">' + related.map(item => recipeItemMarkup(item, options)).join("") + '</div>' +
-    (ingredients.length ? '<p class="muted">Indicá la cantidad utilizada y la unidad correspondiente para cada insumo.</p>' : '<p class="muted">Primero tenés que crear al menos un insumo.</p>');
-  host.hidden = false;
+  const host=$("recipe-items-editor");if(!host)return;
+  const ingredients=window.__appCostosRows?.ingredients||[],related=row?recipeItemsFor(row):[];
+  host.innerHTML='<div class="recipe-items-heading"><strong>Insumos de la receta</strong><button type="button" class="small secondary" id="add-recipe-item">Agregar insumo</button></div><div id="recipe-items-list">'+related.map(recipeItemMarkup).join("")+'</div>'+(ingredients.length?'<p class="muted">Buscá cada insumo e indicá la cantidad y unidad. El costo y su porcentaje se actualizan automáticamente.</p>':'<p class="muted">Primero tenés que crear al menos un insumo.</p>');
+  host.hidden=false;updateRecipeCostPreview();
 }
-function recipeItemMarkup(item, options) {
-  const selected = item.ingredient_sync_id != null ? String(item.ingredient_sync_id) : "snapshot:"+item.ingredient_id;
-  const select = options.replace('value="'+esc(selected)+'"', 'value="'+esc(selected)+'" selected');
-  return '<div class="recipe-item-row" data-sync-id="'+esc(item.sync_id || "")+'"><label>Insumo<select class="recipe-item-ingredient" required>'+select+'</select></label><label>Cantidad<input class="recipe-item-qty" type="number" min="0.000001" step="any" value="'+esc(item.qty ?? "")+'" required></label><label>Unidad<input class="recipe-item-unit" type="text" value="'+esc(item.unit || "")+'" required></label><button type="button" class="small secondary remove-recipe-item" aria-label="Quitar insumo">Quitar</button></div>';
+function recipeItemMarkup(item) {
+  const ingredients=window.__appCostosRows?.ingredients||[],selected=item.ingredient_sync_id!=null?String(item.ingredient_sync_id):item.ingredient_id!=null?"snapshot:"+item.ingredient_id:"";
+  const ingredient=ingredients.find(x=>(x.sync_id||("snapshot:"+x.id))===selected);
+  return '<div class="recipe-item-row" data-sync-id="'+esc(item.sync_id||"")+'"><label class="recipe-item-search-label">Buscar insumo<input class="recipe-item-search" type="search" value="'+esc(ingredient?.name||"")+'" placeholder="Escribí el nombre…" autocomplete="off"><input class="recipe-item-ingredient" type="hidden" value="'+esc(selected)+'"><div class="recipe-item-matches"></div></label><label>Cantidad<input class="recipe-item-qty" type="number" min="0.000001" step="any" value="'+esc(item.qty??"")+'" required></label><label>Unidad<input class="recipe-item-unit" type="text" value="'+esc(item.unit||"")+'" required></label><div class="recipe-item-cost"><strong class="recipe-item-cost-value">—</strong><small class="recipe-item-cost-share">— del costo total</small></div><button type="button" class="small secondary remove-recipe-item" aria-label="Quitar insumo">Quitar</button></div>';
+}
+function editorIngredientCost(ingredient,item) {
+  if(!ingredient)return NaN;
+  const unit=u=>{const s=String(u||"").trim().toLowerCase().replace(/\s/g,"");if(["kg","kilo","kilos","kilogramo","kilogramos"].includes(s))return {d:"mass",f:1000};if(["g","gr","gramo","gramos"].includes(s))return {d:"mass",f:1};if(["l","lt","lts","litro","litros"].includes(s))return {d:"volume",f:1000};if(["ml","cc","mililitro","mililitros"].includes(s))return {d:"volume",f:1};if(["unidad","unidades","u","unid"].includes(s))return {d:"count",f:1};return {d:"other:"+s,f:1};};
+  const used=unit(item.unit),pack=unit(ingredient.unit),qty=Number(ingredient.qty),usedQty=Number(String(item.qty??"").replace(",",".")),price=Number(ingredient.price);
+  if(used.d!==pack.d||!(qty>0)||!(usedQty>=0)||!(price>=0))return NaN;
+  return price/(qty*pack.f)*usedQty*used.f;
+}
+function updateRecipeCostPreview() {
+  const list=$("recipe-items-list");if(!list)return;
+  const ingredients=window.__appCostosRows?.ingredients||[],rows=[...list.querySelectorAll(".recipe-item-row")];
+  const costs=rows.map(el=>{const id=el.querySelector(".recipe-item-ingredient").value,ing=ingredients.find(x=>(x.sync_id||("snapshot:"+x.id))===id);return editorIngredientCost(ing,{qty:el.querySelector(".recipe-item-qty").value,unit:el.querySelector(".recipe-item-unit").value});});
+  const ingredientTotal=costs.every(Number.isFinite)?costs.reduce((a,b)=>a+b,0):NaN;
+  const rate=Number((window.__appCostosRows?.settings||[]).find(x=>x.key==="hourly_rate")?.value||0),minutes=Number(document.querySelector('[name="minutes"]')?.value||0),total=ingredientTotal+minutes/60*rate;
+  rows.forEach((el,i)=>{el.querySelector(".recipe-item-cost-value").textContent=Number.isFinite(costs[i])?new Intl.NumberFormat("es-AR",{style:"currency",currency:"ARS"}).format(costs[i]):"—";el.querySelector(".recipe-item-cost-share").textContent=Number.isFinite(total)&&total>0&&Number.isFinite(costs[i])?(costs[i]/total*100).toLocaleString("es-AR",{maximumFractionDigits:1})+"% del costo total":"— del costo total";});
 }
 
 function openEditor(kind, row) {
@@ -182,19 +190,17 @@ export function initWebEditor(firebaseAuth, firestore) {
   $("editor-form").addEventListener("submit",save);
   $("editor-cancel").addEventListener("click",()=>$("editor-dialog").close());
   $("editor-dialog").addEventListener("click",event=>{
-    if(event.target.id==="add-recipe-item") {
-      const ingredients=window.__appCostosRows?.ingredients||[];
-      if(!ingredients.length) return;
-      const options='<option value="">Seleccioná un insumo…</option>'+ingredients.slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"es")).map(item=>'<option value="'+esc(item.sync_id||("snapshot:"+item.id))+'">'+esc(item.name||"Sin nombre")+'</option>').join("");
-      $("recipe-items-list").insertAdjacentHTML("beforeend",recipeItemMarkup({qty:"",unit:""},options));
-    }
-    if(event.target.classList.contains("remove-recipe-item")) event.target.closest(".recipe-item-row").remove();
+    if(event.target.id==="add-recipe-item"){if(!(window.__appCostosRows?.ingredients||[]).length)return;$("recipe-items-list").insertAdjacentHTML("beforeend",recipeItemMarkup({qty:"",unit:""}));updateRecipeCostPreview();}
+    const match=event.target.closest(".recipe-item-match");
+    if(match){const row=match.closest(".recipe-item-row"),id=match.dataset.ingredientId,selected=(window.__appCostosRows?.ingredients||[]).find(x=>(x.sync_id||("snapshot:"+x.id))===id);row.querySelector(".recipe-item-ingredient").value=id;row.querySelector(".recipe-item-search").value=selected?.name||"";row.querySelector(".recipe-item-unit").value=selected?.unit||row.querySelector(".recipe-item-unit").value;row.querySelector(".recipe-item-matches").innerHTML="";updateRecipeCostPreview();}
+    if(event.target.classList.contains("remove-recipe-item")){event.target.closest(".recipe-item-row").remove();updateRecipeCostPreview();}
   });
-  $("editor-dialog").addEventListener("change",event=>{
-    if(!event.target.classList.contains("recipe-item-ingredient")) return;
-    const selected=(window.__appCostosRows?.ingredients||[]).find(x=>(x.sync_id||("snapshot:"+x.id))===event.target.value);
-    if(selected) event.target.closest(".recipe-item-row").querySelector(".recipe-item-unit").value=selected.unit||"";
+  $("editor-dialog").addEventListener("input",event=>{
+    const row=event.target.closest(".recipe-item-row");
+    if(event.target.classList.contains("recipe-item-search")&&row){row.querySelector(".recipe-item-ingredient").value="";const q=event.target.value.trim().toLocaleLowerCase("es-AR"),matches=(window.__appCostosRows?.ingredients||[]).filter(x=>String(x.name||"").toLocaleLowerCase("es-AR").includes(q)).sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"es")).slice(0,12);row.querySelector(".recipe-item-matches").innerHTML=q?matches.map(x=>'<button type="button" class="recipe-item-match" data-ingredient-id="'+esc(x.sync_id||("snapshot:"+x.id))+'">'+esc(x.name||"Sin nombre")+'</button>').join(""):"";}
+    if(row||event.target.matches('[name="minutes"]'))updateRecipeCostPreview();
   });
+  $("editor-dialog").addEventListener("change",event=>{if(event.target.classList.contains("recipe-item-unit"))updateRecipeCostPreview();});
   document.addEventListener("click",event=>{
     const button=event.target.closest("[data-edit]");
     if (!button) return;
