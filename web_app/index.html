@@ -12,7 +12,7 @@
     <header class="topbar">
       <div class="brand-mark">AC</div>
       <div class="brand-copy"><h1>AppCostos</h1><p>Gestión de insumos y recetas</p></div>
-      <div class="account-actions"><span id="account-label"></span><button id="logout-button" class="secondary">Cerrar sesión</button></div>
+      <div class="account-actions"><span id="account-label"></span><button id="settings-button" class="icon-button secondary" type="button" data-go="settings" aria-label="Abrir parámetros" title="Parámetros">⚙</button><button id="logout-button" class="secondary">Cerrar sesión</button></div>
     </header>
 
     <section id="login-panel" class="panel login-panel">
@@ -32,30 +32,20 @@
       <nav class="main-nav" aria-label="Secciones principales">
         <button class="nav-tab active" data-tab="home" aria-current="page">Inicio</button>
         <button class="nav-tab" data-tab="ingredients">Insumos</button>
-        <button class="nav-tab" data-tab="recipes">Recetas</button>
         <button class="nav-tab" data-tab="packaging">Descartables</button>
+        <button class="nav-tab" data-tab="recipes">Recetas</button>
         <button class="nav-tab" data-tab="budget">Presupuesto</button>
-        <button class="nav-tab" data-tab="settings">Parámetros</button>
       </nav>
       <div id="status-message" class="notice">Consultando datos de Firebase…</div>
 
       <section class="tab-page active" id="tab-home">
-        <div class="welcome-row"><div><h2>Costeá mejor. Decidí con datos.</h2><p>Controlá los precios de tus insumos y calculá el costo de tus recetas.</p></div></div>
-        <div id="hourly-alert" class="notice warning" hidden></div>
-        <div class="stats-grid">
-          <button class="stat-card stat-link" data-go="ingredients"><span>Insumos registrados</span><strong id="count-ingredients">—</strong><small>Ver insumos →</small></button>
-          <button class="stat-card stat-link" data-go="recipes"><span>Recetas registradas</span><strong id="count-recipes">—</strong><small>Ver recetas →</small></button>
-          <button class="stat-card stat-link" data-go="budget"><span>Presupuesto</span><strong class="stat-icon">↗</strong><small>Calcular costos →</small></button>
+        <div class="welcome-row"><div><h2>Accesos directos</h2><p>Elegí una sección para continuar.</p></div></div>
+        <div class="home-shortcuts">
+          <button class="shortcut-card" data-go="ingredients"><span class="shortcut-icon" aria-hidden="true">◫</span><strong>Insumos</strong><small>Presentaciones, precios e historial</small></button>
+          <button class="shortcut-card" data-go="packaging"><span class="shortcut-icon" aria-hidden="true">▤</span><strong>Descartables</strong><small>Packaging y costo por unidad</small></button>
+          <button class="shortcut-card" data-go="recipes"><span class="shortcut-icon" aria-hidden="true">♧</span><strong>Recetas</strong><small>Rendimientos e ingredientes</small></button>
+          <button class="shortcut-card" data-go="budget"><span class="shortcut-icon" aria-hidden="true">⌁</span><strong>Presupuesto</strong><small>Costos y precios sugeridos</small></button>
         </div>
-        <section class="panel home-actions">
-          <h3>Accesos rápidos</h3>
-          <div class="quick-actions">
-            <button data-go="ingredients">＋ Nuevo insumo</button>
-            <button data-go="recipes">＋ Nueva receta</button>
-            <button class="secondary" data-go="budget">Calcular presupuesto</button>
-          </div>
-        </section>
-        <p class="footnote">Los datos se guardan en tu cuenta y se comparten con los dispositivos vinculados mediante la sincronización de AppCostos.</p>
       </section>
 
       <section class="tab-page" id="tab-ingredients">
@@ -110,6 +100,7 @@
             <label>Margen ideal (%)<input id="ideal-margin" type="number" min="0" max="99.99" step="any" required></label>
             <label>Cantidad de decimales para redondear el precio<input id="price-rounding-decimals" type="number" step="1" value="0" required></label>
             <label>Tipo de redondeo<select id="price-rounding-mode"><option value="up">Hacia arriba</option><option value="down">Hacia abajo</option><option value="symmetric">Simétrico</option></select></label>
+            <label>Alertar si un insumo o descartable lleva más de (días)<input id="stale-item-days" type="number" min="1" max="3650" step="1" value="30" required></label>
             <p class="muted">Usá valores negativos para redondear a decenas, centenas, etc. El redondeo simétrico redondea al entero más cercano.</p>
             <p id="hourly-updated" class="muted"></p>
             <div><button type="submit">Guardar parámetros</button></div>
