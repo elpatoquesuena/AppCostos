@@ -468,12 +468,16 @@ function renderBudget() {
   for(const id of recipeIngredientIds){const row=ingredients.find(x=>String(x.sync_id||"")===id);if(row?.updated){const d=new Date(row.updated);if(!Number.isNaN(d.getTime()))updateDates.push(d);}}
   for(const item of budgetPackagingSelections){const row=packagingRows.find(x=>String(x.sync_id||"")===item.syncId);if(row?.updated){const d=new Date(row.updated);if(!Number.isNaN(d.getTime()))updateDates.push(d);}}
   const oldestUpdate=updateDates.length?new Date(Math.min(...updateDates.map(d=>d.getTime()))):null;
-  let html='<div class="budget-summary"><div><span>Precio de venta ('+formatNumber(basePortions)+' porciones)</span><strong>'+formatMoney(recipe.sale_price)+'</strong></div><div><span>Margen ideal configurado</span><strong>'+formatNumber(margin)+'%</strong></div><div><span>Insumos de la receta base ('+formatNumber(basePortions)+' porciones)</span><strong>'+formatMoney(presentationIngredientCost)+'</strong></div><div><span>Actualizado</span><strong>'+dateText(oldestUpdate?oldestUpdate.toISOString():null)+'</strong></div></div>';
+  const validRounding=margin>=0&&margin<100&&Number.isSafeInteger(roundingDecimals)&&Math.abs(roundingDecimals)<=12&&["up","down","symmetric"].includes(roundingMode);
+  const baseTotalCost=presentationIngredientCost+calc.laborCost;
+  const baseSuggested=validRounding?roundSuggestedPrice(baseTotalCost/(1-margin/100),roundingDecimals,roundingMode):NaN;
+  const salePriceBelowSuggested=validRounding&&Number(recipe.sale_price)<baseSuggested;
+  let html='<div class="budget-summary"><div><span>Precio de venta ('+formatNumber(basePortions)+' porciones)</span><strong class="'+(salePriceBelowSuggested?'budget-sale-price-low':'')+'">'+formatMoney(recipe.sale_price)+'</strong></div><div><span>Margen ideal configurado</span><strong>'+formatNumber(margin)+'%</strong></div><div><span>Insumos de la receta base ('+formatNumber(basePortions)+' porciones)</span><strong>'+formatMoney(presentationIngredientCost)+'</strong></div><div><span>Actualizado</span><strong>'+dateText(oldestUpdate?oldestUpdate.toISOString():null)+'</strong></div></div>';
   if(!(portions>0)||!Number.isFinite(portions)) html+='<p class="warning-text">Ingresá una cantidad de porciones mayor que cero.</p>';
   else {
     const scaledIngredientCost=presentationIngredientCost*portions/basePortions;
     const totalCost=scaledIngredientCost+calc.laborCost+packagingCost;
-    const valid=margin>=0&&margin<100&&Number.isSafeInteger(roundingDecimals)&&Math.abs(roundingDecimals)<=12&&["up","down","symmetric"].includes(roundingMode);
+    const valid=validRounding;
     const unrounded=valid?totalCost/(1-margin/100):NaN;
     const suggested=valid?roundSuggestedPrice(unrounded,roundingDecimals,roundingMode):NaN;
     html+='<div class="budget-total"><span class="budget-breakdown-title">Presupuesto de '+escapeHtml(recipe.name)+' para '+formatNumber(portions)+' porciones</span><div class="budget-breakdown"><div><span>Costo de los insumos</span><strong>'+formatMoney(scaledIngredientCost)+'</strong></div><div><span>Costo de mano de obra</span><strong>'+formatMoney(calc.laborCost)+'</strong></div><div><span>Costo de descartables y packaging</span><strong>'+formatMoney(packagingCost)+'</strong></div></div><div class="budget-grand-total"><span>Costo total</span><strong>'+formatMoney(totalCost)+'</strong></div><div class="suggested-price"><span>Precio de venta sugerido</span><strong>'+(valid?formatSuggestedMoney(suggested,roundingDecimals):"No disponible")+'</strong></div>'+(valid?"":'<p class="warning-text">Revisá el margen ideal y la configuración del redondeo en Parámetros.</p>')+'</div>';
