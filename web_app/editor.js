@@ -40,7 +40,7 @@ function updateRecipeCostPreview() {
   const list=$("recipe-items-list");if(!list)return;
   const ingredients=window.__appCostosRows?.ingredients||[],rows=[...list.querySelectorAll(".recipe-item-row")];
   const costs=rows.map(el=>{const id=el.querySelector(".recipe-item-ingredient").value,ing=ingredients.find(x=>(x.sync_id||("snapshot:"+x.id))===id);return editorIngredientCost(ing,{qty:el.querySelector(".recipe-item-qty").value,unit:el.querySelector(".recipe-item-unit").value});});
-  const ingredientTotal=costs.every(Number.isFinite)?costs.reduce((a,b)=>a+b,0):NaN;
+  const ingredientTotal=costs.reduce((sum,cost)=>sum+(Number.isFinite(cost)?cost:0),0);
   const rate=Number((window.__appCostosRows?.settings||[]).find(x=>x.key==="hourly_rate")?.value||0),minutes=Number(document.querySelector('[name="minutes"]')?.value||0),total=ingredientTotal+minutes/60*rate;
   rows.forEach((el,i)=>{el.querySelector(".recipe-item-cost-value").textContent=Number.isFinite(costs[i])?new Intl.NumberFormat("es-AR",{style:"currency",currency:"ARS"}).format(costs[i]):"—";el.querySelector(".recipe-item-cost-share").textContent=Number.isFinite(total)&&total>0&&Number.isFinite(costs[i])?(costs[i]/total*100).toLocaleString("es-AR",{maximumFractionDigits:1})+"% del costo total":"— del costo total";});
 }
