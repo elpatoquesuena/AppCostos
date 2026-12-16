@@ -25,6 +25,7 @@ let initError = "";
 
 function activateTab(name){
   document.querySelectorAll(".nav-tab").forEach(x=>{const active=x.dataset.tab===name;x.classList.toggle("active",active);if(active)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current");});
+  $("settings-button").classList.toggle("active",name==="settings");
   document.querySelectorAll(".tab-page").forEach(x=>x.classList.toggle("active",x.id==="tab-"+name));
 }
 function setStatus(message, kind = "") {
@@ -55,6 +56,9 @@ function dateText(value) {
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? String(value) : new Intl.DateTimeFormat("es-AR").format(d);
 }
+function ageInDays(value) { if(!value)return null;const d=new Date(value);return Number.isNaN(d.getTime())?null:Math.max(0,Math.floor((Date.now()-d.getTime())/86400000)); }
+function updatedWithAge(value,threshold) { const days=ageInDays(value);if(days===null)return '<span class="age-warning">⚠ Sin fecha de actualización</span>';const old=days>threshold;return escapeHtml(dateText(value))+' <span class="age-days '+(old?"age-warning":"")+'">· '+(old?"⚠ ":"")+'hace '+days+' días</span>'; }
+function staleItemThreshold() { const n=Number((currentTables().settings||[]).find(x=>x.key==="stale_item_days")?.value??30);return Number.isInteger(n)&&n>=1?n:30; }
 function dateTimeText(value) {
   if (!value) return "—";
   const raw = typeof value.toDate === "function" ? value.toDate() : value;
@@ -316,8 +320,6 @@ function renderAudit() {
   $("count-records").textContent = formatNumber(recordsCount);
   const displayTables = tablesForDisplay();
   window.__appCostosRows = displayTables;
-  $("count-ingredients").textContent = formatNumber(displayTables?.ingredients?.length ?? 0);
-  $("count-recipes").textContent = formatNumber(displayTables?.recipes?.length ?? 0);
 
   if (!currentSnapshot) {
     setStatus("No se encontró la copia manual users/{uid}/appData/current. No se modificó ningún dato. Antes de seguir, verificá la sincronización manual desde Android.", "warning");
@@ -381,7 +383,7 @@ function renderIngredients() {
   $("ingredients-body").innerHTML = filtered.length ? filtered.slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"es")).map(r => `
     <tr><td><button class="text-action" data-detail="ingredient" data-sync-id="${escapeHtml(r.sync_id || "")}"><strong>${escapeHtml(r.name || "Sin nombre")}</strong></button>${r.description ? `<div class="muted">${escapeHtml(r.description)}</div>` : ""}</td>
     <td>${escapeHtml(formatNumber(r.qty))} ${escapeHtml(r.unit || "")}</td>
-    <td><strong>${escapeHtml(formatMoney(r.price))}</strong></td><td>${escapeHtml(dateText(r.updated))}</td>
+    <td><strong>${escapeHtml(formatMoney(r.price))}</strong></td><td>${updatedWithAge(r.updated,staleItemThreshold())}</td>
     <td class="row-actions"><button class="small secondary" data-edit="ingredient" data-sync-id="${escapeHtml(r.sync_id || "")}">Editar</button><button class="small secondary" data-delete="ingredient" data-sync-id="${escapeHtml(r.sync_id || "")}">Eliminar</button></td></tr>`).join("") : emptyRow(5, rows.length ? "No hay insumos que coincidan con la búsqueda." : "Todavía no hay insumos registrados.");
 }
 function packagingUnitPrice(row) { const qty=Number(row?.presentation_qty)||1; return Number(row?.price||0)/qty; }
@@ -389,7 +391,7 @@ function renderPackaging() {
   const rows=currentTables().packaging||[];
   const filter=$("packaging-filter").value.trim().toLocaleLowerCase("es-AR");
   const filtered=rows.filter(r=>String(r.name??"").toLocaleLowerCase("es-AR").includes(filter));
-  $("packaging-body").innerHTML=filtered.length?filtered.slice().sort((x,y)=>String(x.name||"").localeCompare(String(y.name||""),"es")).map(r=>'<tr><td><strong>'+escapeHtml(r.name||"Sin nombre")+'</strong>'+(r.description?'<div class="muted">'+escapeHtml(r.description)+'</div>':"")+'</td><td>'+formatNumber(Number(r.presentation_qty)||1)+' unidades</td><td><strong>'+formatMoney(r.price)+'</strong></td><td>'+formatMoney(packagingUnitPrice(r))+'</td><td>'+dateText(r.updated)+'</td><td class="row-actions"><button class="small secondary" data-edit="packaging" data-sync-id="'+escapeHtml(r.sync_id||"")+'">Editar</button><button class="small secondary" data-delete="packaging" data-sync-id="'+escapeHtml(r.sync_id||"")+'">Eliminar</button></td></tr>').join(""):emptyRow(6,rows.length?"No hay descartables que coincidan con la búsqueda.":"Todavía no hay descartables registrados.");
+  $("packaging-body").innerHTML=filtered.length?filtered.slice().sort((x,y)=>String(x.name||"").localeCompare(String(y.name||""),"es")).map(r=>'<tr><td><strong>'+escapeHtml(r.name||"Sin nombre")+'</strong>'+(r.description?'<div class="muted">'+escapeHtml(r.description)+'</div>':"")+'</td><td>'+formatNumber(Number(r.presentation_qty)||1)+' unidades</td><td><strong>'+formatMoney(r.price)+'</strong></td><td>'+formatMoney(packagingUnitPrice(r))+'</td><td>'+updatedWithAge(r.updated,staleItemThreshold())+'</td><td class="row-actions"><button class="small secondary" data-edit="packaging" data-sync-id="'+escapeHtml(r.sync_id||"")+'">Editar</button><button class="small secondary" data-delete="packaging" data-sync-id="'+escapeHtml(r.sync_id||"")+'">Eliminar</button></td></tr>').join(""):emptyRow(6,rows.length?"No hay descartables que coincidan con la búsqueda.":"Todavía no hay descartables registrados.");
 }
 function renderRecipes() {
   const rows = currentTables().recipes || [];
@@ -485,9 +487,7 @@ function renderBudget() {
   result.className="budget-result";result.innerHTML='<h3>'+escapeHtml(recipe.name)+'</h3>'+html;
 }
 function renderHomeAndParameters() {
-  const tables=currentTables(), ingredients=tables.ingredients||[], recipes=tables.recipes||[];
-  $("count-ingredients").textContent=formatNumber(ingredients.length);
-  $("count-recipes").textContent=formatNumber(recipes.length);
+  const tables=currentTables();
   const settings=tables.settings||[];
   const value=key=>settings.find(x=>x.key===key)?.value;
   const rate=Number(value("hourly_rate")??0), margin=Number(value("ideal_margin")??60);
@@ -496,21 +496,18 @@ function renderHomeAndParameters() {
   const decimals=Number(value("price_rounding_decimals")??0), mode=String(value("price_rounding_mode")??"symmetric");
   if(document.activeElement!==$("price-rounding-decimals")) $("price-rounding-decimals").value=String(decimals);
   if(document.activeElement!==$("price-rounding-mode")) $("price-rounding-mode").value=mode;
+  const staleDays=Number(value("stale_item_days")??30);
+  if(document.activeElement!==$("stale-item-days")) $("stale-item-days").value=String(Number.isInteger(staleDays)&&staleDays>=1?staleDays:30);
   const updated=value("hourly_rate_updated");
   $("hourly-updated").textContent=updated?"Última actualización del valor hora: "+dateText(updated):"Todavía no se registró una actualización del valor hora.";
-  const alert=$("hourly-alert");
-  const updatedDate=updated?new Date(updated):null;
-  const overdue=!updatedDate||Number.isNaN(updatedDate.getTime())||(Date.now()-updatedDate.getTime())>30*86400000;
-  alert.hidden=!overdue;
-  alert.textContent=updatedDate&&!Number.isNaN(updatedDate.getTime())?"El valor de la hora de trabajo lleva más de 30 días sin actualizarse. Revisalo en Parámetros.":"Registrá el valor de la hora de trabajo en Parámetros para mantener tus costos actualizados.";
   $("sync-summary").textContent="Conectado a Firestore. La web recibe cambios en tiempo real mientras la sesión esté abierta.";
 }
 async function saveParameters(event) {
   event.preventDefault();
-  const rate=Number($("hourly-rate").value), margin=Number($("ideal-margin").value), decimals=Number($("price-rounding-decimals").value), mode=$("price-rounding-mode").value;
-  if(!Number.isFinite(rate)||rate<0||!Number.isFinite(margin)||margin<0||margin>=100||!Number.isSafeInteger(decimals)||Math.abs(decimals)>12||!["up","down","symmetric"].includes(mode)){setStatus("Revisá los parámetros: valor hora, margen y redondeo deben tener valores válidos. El redondeo admite entre -12 y 12 posiciones decimales.","warning");return;}
+  const rate=Number($("hourly-rate").value), margin=Number($("ideal-margin").value), decimals=Number($("price-rounding-decimals").value), mode=$("price-rounding-mode").value, staleDays=Number($("stale-item-days").value);
+  if(!Number.isFinite(rate)||rate<0||!Number.isFinite(margin)||margin<0||margin>=100||!Number.isSafeInteger(decimals)||Math.abs(decimals)>12||!["up","down","symmetric"].includes(mode)||!Number.isSafeInteger(staleDays)||staleDays<1||staleDays>3650){setStatus("Revisá los parámetros: valor hora, margen, redondeo y días de alerta deben tener valores válidos. El umbral admite entre 1 y 3650 días.","warning");return;}
   const uid=auth.currentUser.uid, now=new Date().toISOString();
-  const entries=[["hourly_rate",String(rate)],["ideal_margin",String(margin)],["price_rounding_decimals",String(decimals)],["price_rounding_mode",mode]];
+  const entries=[["hourly_rate",String(rate)],["ideal_margin",String(margin)],["price_rounding_decimals",String(decimals)],["price_rounding_mode",mode],["stale_item_days",String(staleDays)]];
   const previous=(currentTables().settings||[]).find(x=>x.key==="hourly_rate");
   if(!previous||Number(previous.value)!==rate) entries.push(["hourly_rate_updated",now]);
   try{
@@ -625,6 +622,7 @@ $("login-form").addEventListener("submit", async (event) => {
   }
 });
 $("logout-button").addEventListener("click", () => signOut(auth));
+$("settings-button").addEventListener("click",()=>activateTab("settings"));
 $("refresh-button").addEventListener("click", loadData);
 $("export-backup-button").addEventListener("click",exportBackupFile);
 $("import-backup-button").addEventListener("click",()=>$("import-backup-file").click());
