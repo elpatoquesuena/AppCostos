@@ -57,7 +57,7 @@ function dateText(value) {
   return Number.isNaN(d.getTime()) ? String(value) : new Intl.DateTimeFormat("es-AR").format(d);
 }
 function ageInDays(value) { if(!value)return null;const d=new Date(value);return Number.isNaN(d.getTime())?null:Math.max(0,Math.floor((Date.now()-d.getTime())/86400000)); }
-function updatedWithAge(value,threshold) { const days=ageInDays(value);if(days===null)return '<span class="age-warning">⚠ Sin fecha de actualización</span>';const old=days>threshold;return escapeHtml(dateText(value))+' <span class="age-days '+(old?"age-warning":"")+'">· '+(old?"⚠ ":"")+'hace '+days+' días</span>'; }
+function updatedWithAge(value,threshold) { const days=ageInDays(value);if(days===null)return '<span class="age-warning">⚠ Sin fecha de actualización</span>';const old=days>threshold;return escapeHtml(dateText(value))+' <span class="age-days '+(old?"age-warning":"")+'">· '+(old?"⚠ ":"")+'hace '+days+(days===1?" día":" días")+'</span>'; }
 function staleItemThreshold() { const n=Number((currentTables().settings||[]).find(x=>x.key==="stale_item_days")?.value??30);return Number.isInteger(n)&&n>=1?n:30; }
 function dateTimeText(value) {
   if (!value) return "—";
